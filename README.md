@@ -126,6 +126,9 @@ uv run form-analyzer m3-train configs/m3-small.json
 
 The smoke command runs two real optimizer steps and writes
 `best_model/option_head.pt`, tokenizer files, a summary, and calibration data.
+Each run gets a unique timestamped directory containing its effective config,
+Git/environment metadata, and a `COMPLETED` success marker. `checkpoints/` is
+ignored by Git; the returned summary's `run_dir` identifies the artifact path.
 The included full configuration remains fixture-scale; it is not yet the
 outline's eventual 200k-example training run or M4 real-poem evaluation.
 

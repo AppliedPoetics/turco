@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 from torch import nn
@@ -169,16 +170,28 @@ def test_smoke_training_writes_checkpoint_and_metrics(tmp_path):
         [triple("rhymed_quatrain"), triple("iambic_quatrain"), triple("refrain_octave")]
     )
     assert summary["m3_gate"]["status"] == "metrics_reported"
-    assert (tmp_path / "best_model" / "option_head.pt").exists()
-    assert (tmp_path / "best_model" / "config.json").exists()
-    assert (tmp_path / "best_model" / "tokenizer.json").exists()
-    assert (tmp_path / "temperature.json").exists()
-    assert (tmp_path / "summary.json").exists()
-    assert (tmp_path / "training_log.jsonl").exists()
-    assert len((tmp_path / "training_log.jsonl").read_text().splitlines()) == 2
+    output = Path(summary["run_dir"])
+    assert output.parent == tmp_path
+    assert output.name == summary["run_id"]
+    assert (output / "best_model" / "option_head.pt").exists()
+    assert (output / "best_model" / "config.json").exists()
+    assert (output / "best_model" / "tokenizer.json").exists()
+    assert (output / "temperature.json").exists()
+    assert (output / "summary.json").exists()
+    assert (output / "training_log.jsonl").exists()
+    assert len((output / "training_log.jsonl").read_text().splitlines()) == 2
     assert summary["baselines"]["uniform_options"]["metrics"]["all"]["count"] == 1
     assert summary["split"]["strategy"] == "held_out_forms"
     assert summary["operator_split"]["strategy"] == "held_out_operator_combinations"
+
+    restored = TrainingConfig.from_json(output / "config.json")
+    assert restored.to_dict() == config.to_dict()
+    metadata = json.loads((output / "run.json").read_text())
+    assert metadata["run_id"] == summary["run_id"]
+    assert metadata["status"] == "completed"
+    assert metadata["runtime"] == {"device": "cpu", "bf16": False}
+    assert len(metadata["config_sha256"]) == 64
+    assert (output / "COMPLETED").is_file()
 
 
 def test_config_files_parse():

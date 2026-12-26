@@ -12,6 +12,7 @@ import torch
 from torch.nn.utils import clip_grad_norm_
 from torch.utils.data import DataLoader
 
+from form_model.artifacts import RunArtifacts
 from form_model.baselines import (
     AnalyzerSelfBaseline,
     OpenAICompatibleBaseline,
@@ -186,8 +187,12 @@ class M3Trainer:
             triples,
             config.holdout_operator_combinations,
         )
-        output = Path(config.output_dir)
-        output.mkdir(parents=True, exist_ok=True)
+        artifacts = RunArtifacts.create(
+            config.output_dir,
+            config=config.to_dict(),
+            runtime={"device": str(self.device), "bf16": self.bf16},
+        )
+        output = artifacts.directory
         log_path = output / "training_log.jsonl"
         log_handle = log_path.open("w", encoding="utf-8")
         optimizer = torch.optim.AdamW(
@@ -290,6 +295,8 @@ class M3Trainer:
         }
         summary = {
             "milestone": "M3 First model",
+            "run_id": artifacts.run_id,
+            "run_dir": str(output),
             "backbone": config.backbone,
             "device": str(self.device),
             "bf16": self.bf16,
@@ -313,6 +320,7 @@ class M3Trainer:
             json.dumps(temperatures, indent=2) + "\n",
             encoding="utf-8",
         )
+        artifacts.complete()
         return summary
 
 

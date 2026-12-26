@@ -90,6 +90,31 @@ The M0 gate in the outline is to **measure and report** agreement; it does not
 specify a minimum passing percentage. Reports therefore describe measurement
 coverage and errors separately and do not invent a pass/fail threshold.
 
+## Version 0.3.0: future data and M1
+
+Version 0.3.0 adds versioned annotation bundles and the first generative
+milestone. See [M1 grammar and realizers](docs/m1.md) and
+[the future annotation schema](data/annotations/SCHEMA.md).
+
+```bash
+# Validate/evaluate every current or future annotation bundle
+.venv/bin/form-analyzer evaluate-annotations data/annotations \
+  --output-dir reports/annotations/v0
+
+# Realize a built-in or custom JSON form spec
+.venv/bin/form-analyzer realize rhymed_quatrain --seed 42 --near-misses --analyze
+.venv/bin/form-analyzer realize path/to/spec.json --seed 42
+
+# Require every positive to match and every near-miss to fail as intended
+.venv/bin/form-analyzer m1-gate --seeds 0,1,2 --output-dir reports/m1
+```
+
+New annotation directories under `data/annotations*/` are discovered by the
+repository tests. Their source/license provenance, review status, and expected
+form outcomes are checked automatically; expected disagreements remain in the
+report rather than being forced to pass. Synthetic gate fixtures are not human
+validation data.
+
 ## Version 0.2.0 programming improvements
 
 Version 0.2.0 adds configurable fixes without requiring new annotations:
@@ -160,6 +185,10 @@ src/form_model/
   pronunciation.py     CMUdict, stress, and ARPABET rime primitives
   rhyme.py             Rhyme groups, schemes, and pair comparisons
   form_specs.py        Evidence-producing whole-poem form specifications
+  annotations.py       Versioned future-data bundles and evaluation
+  grammar.py           Generative form language and independent checks
+  realizer.py          CMUdict/Prosodic realizer and single-constraint mutations
+  m1.py                Executable M1 gate and realization output
   splits.py            Deterministic poem-level development/validation splits
   evaluation.py        Gold agreement metrics and disagreement logs
   datasets/            Haider TEI and Chicago raw readers
@@ -168,6 +197,8 @@ scripts/
   fetch_m0_data.py     Pinned sparse corpus downloads
   render_m0_report.py   Markdown overview of both evaluations
   compare_m0_reports.py Fixed/introduced/changed disagreement comparison
+  evaluate_annotations.py Future-bundle evaluation without the CLI
+  compare_annotation_reports.py Future-data outcome regression comparison
 docs/
   form-record.md
   data-sources.md

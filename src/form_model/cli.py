@@ -10,6 +10,7 @@ from typing import Sequence
 
 from form_model import __version__
 from form_model.analyzer import FormAnalyzer
+from form_model.annotations import AnnotationBundle, evaluate_annotation_bundle
 from form_model.evaluation import evaluate_chicago, evaluate_haider
 
 
@@ -146,6 +147,26 @@ def build_parser() -> argparse.ArgumentParser:
     _add_rhyme_options(analyze)
     _add_meter_options(analyze)
 
+    realize = commands.add_parser(
+        "realize", help="Realize a generative form and optional near-misses"
+    )
+    realize.add_argument("form", help="Built-in form name or generative JSON spec path")
+    realize.add_argument("--seed", type=int, default=0)
+    realize.add_argument("--near-misses", action="store_true")
+    realize.add_argument("--analyze", action="store_true")
+    realize.add_argument("--output", "-o", default="-")
+
+    m1_gate = commands.add_parser("m1-gate", help="Run the M1 realizer gate")
+    m1_gate.add_argument("--output-dir", default="reports/m1")
+    m1_gate.add_argument("--seeds", default="0,1,2")
+
+    annotations = commands.add_parser(
+        "evaluate-annotations",
+        help="Evaluate a versioned future-annotation bundle",
+    )
+    annotations.add_argument("data_dir")
+    annotations.add_argument("--output-dir", default="reports/annotations/v0")
+
     haider = commands.add_parser(
         "evaluate-haider", help="Measure agreement with Haider EPG64"
     )
@@ -209,7 +230,45 @@ def main(argv: Sequence[str] | None = None) -> int:
                 Path(args.output).write_text(serialized, encoding="utf-8")
             return 0
 
-        if args.command == "evaluate-haider":
+        if args.command == "realize":
+            from form_model.m1 import write_realization
+
+            payload = write_realization(
+                args.form,
+                seed=args.seed,
+                include_near_misses=args.near_misses,
+                analyze=args.analyze,
+            )
+            serialized = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+            if args.output == "-":
+                sys.stdout.write(serialized)
+            else:
+                Path(args.output).write_text(serialized, encoding="utf-8")
+            return 0
+
+        if args.command == "m1-gate":
+            from form_model.m1 import run_m1_gate
+
+            summary = run_m1_gate(
+                seeds=tuple(int(value) for value in args.seeds.split(",")),
+                output_dir=args.output_dir,
+            )
+        elif args.command == "evaluate-annotations":
+            summary = evaluate_annotation_bundle(AnnotationBundle.load(args.data_dir))
+            output = Path(args.output_dir)
+            output.mkdir(parents=True, exist_ok=True)
+            results = summary.pop("results")
+            (output / "summary.json").write_text(
+                json.dumps(summary, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+            (output / "results.jsonl").write_text(
+                "".join(
+                    json.dumps(result, ensure_ascii=False) + "\n" for result in results
+                ),
+                encoding="utf-8",
+            )
+        elif args.command == "evaluate-haider":
             summary = evaluate_haider(
                 args.data_dir,
                 analyzer=_analyzer(args),

@@ -41,7 +41,7 @@ class OptionDebertaClassifier(nn.Module):
     def from_pretrained(cls, directory: str) -> "OptionDebertaClassifier":
         from transformers import AutoModel
 
-        backbone = AutoModel.from_pretrained(directory)
+        backbone = AutoModel.from_pretrained(directory, torch_dtype=torch.float32)
         instance = cls(backbone)
         instance.option_head.load_state_dict(
             torch.load(

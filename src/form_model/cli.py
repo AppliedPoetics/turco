@@ -185,6 +185,32 @@ def build_parser() -> argparse.ArgumentParser:
     m3_train = commands.add_parser("m3-train", help="Train M3 from a JSON config")
     m3_train.add_argument("config")
 
+    m4_ingest = commands.add_parser(
+        "m4-ingest", help="Ingest a local rights-reviewed PoeTree.en archive"
+    )
+    m4_ingest.add_argument("archive", help="Local en.zip; no download is performed")
+    m4_ingest.add_argument("--config", default="configs/poetree-en.json")
+    m4_ingest.add_argument("--rights", required=True, help="Rights-review manifest")
+    m4_ingest.add_argument("--output-dir", default="data/sources/poetree-m4")
+    m4_ingest.add_argument("--limit", type=int, help="Maximum accepted poems")
+
+    m4_prepare = commands.add_parser(
+        "m4-prepare", help="Analyze accepted PoeTree poems into objective questions"
+    )
+    m4_prepare.add_argument("accepted", help="Validated accepted.jsonl path")
+    m4_prepare.add_argument("--output-dir", default="data/sources/poetree-m4")
+    m4_prepare.add_argument("--max-poems", type=int)
+
+    m4_train = commands.add_parser(
+        "m4-train", help="Fine-tune and evaluate on licensed real poems"
+    )
+    m4_train.add_argument("config")
+
+    m5_propose = commands.add_parser(
+        "m5-propose", help="Propose feasible, diverse form specifications"
+    )
+    m5_propose.add_argument("config")
+
     review = commands.add_parser("review", help="M2.5 local human reviewer")
     review_commands = review.add_subparsers(dest="review_command", required=True)
     review_serve = review_commands.add_parser("serve")
@@ -375,6 +401,32 @@ def main(argv: Sequence[str] | None = None) -> int:
             from form_model.m3 import run_m3_config
 
             summary = run_m3_config(args.config)
+        elif args.command == "m4-ingest":
+            from form_model.m4_prepare import run_m4_ingestion
+
+            summary = run_m4_ingestion(
+                args.archive,
+                config_path=args.config,
+                rights_path=args.rights,
+                output_dir=args.output_dir,
+                limit=args.limit,
+            )
+        elif args.command == "m4-prepare":
+            from form_model.m4_prepare import prepare_m4_questions
+
+            summary = prepare_m4_questions(
+                args.accepted,
+                args.output_dir,
+                max_poems=args.max_poems,
+            )
+        elif args.command == "m4-train":
+            from form_model.m4 import run_m4_config
+
+            summary = run_m4_config(args.config)
+        elif args.command == "m5-propose":
+            from form_model.m5_proposer import run_m5_config
+
+            summary = run_m5_config(args.config)
         elif args.command == "m2-gate":
             from form_model.m2 import run_m2_gate
 

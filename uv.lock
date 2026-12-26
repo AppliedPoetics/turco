@@ -545,6 +545,7 @@ version = "0.6.0"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
+    { name = "langdetect" },
     { name = "prosodic" },
     { name = "protobuf" },
     { name = "python-multipart" },
@@ -567,6 +568,7 @@ requires-dist = [
     { name = "build", marker = "extra == 'dev'", specifier = ">=1.2" },
     { name = "fastapi", specifier = ">=0.115,<1" },
     { name = "httpx2", marker = "extra == 'dev'" },
+    { name = "langdetect", specifier = ">=1.0.9,<2" },
     { name = "prosodic", specifier = "==3.10.0" },
     { name = "protobuf", specifier = ">=7.36.1,<8" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=9.0" },

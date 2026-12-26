@@ -34,6 +34,7 @@ from form_model.questions import QuestionTriple
 class TrainingConfig:
     output_dir: str = "checkpoints/m3-smoke"
     backbone: str = "microsoft/deberta-v3-small"
+    initial_checkpoint: str | None = None
     max_length: int = 256
     max_options: int = 16
     phonetic: bool = True
@@ -92,17 +93,24 @@ class M3Trainer:
         if model is None or collator is None:
             from transformers import AutoModel, AutoTokenizer
 
-            tokenizer = AutoTokenizer.from_pretrained(config.backbone)
+            tokenizer_source = config.initial_checkpoint or config.backbone
+            tokenizer = AutoTokenizer.from_pretrained(tokenizer_source)
             collator = OptionMarkerCollator(
                 tokenizer,
                 max_options=config.max_options,
                 phonetic=config.phonetic,
             )
-            backbone = AutoModel.from_pretrained(
-                config.backbone, torch_dtype=torch.float32
-            )
-            backbone.resize_token_embeddings(len(tokenizer))
-            model = OptionDebertaClassifier(backbone)
+            if config.initial_checkpoint:
+                model = OptionDebertaClassifier.from_pretrained(
+                    config.initial_checkpoint
+                )
+                model.backbone_model.resize_token_embeddings(len(tokenizer))
+            else:
+                backbone = AutoModel.from_pretrained(
+                    config.backbone, torch_dtype=torch.float32
+                )
+                backbone.resize_token_embeddings(len(tokenizer))
+                model = OptionDebertaClassifier(backbone)
         self.collator = collator
         self.model = model.to(self.device)
         self.tokenizer = getattr(collator, "tokenizer", None)
@@ -174,19 +182,40 @@ class M3Trainer:
         if self.tokenizer is not None:
             self.tokenizer.save_pretrained(directory)
 
-    def train(self, triples: list[QuestionTriple]) -> dict[str, Any]:
+    def train(
+        self,
+        triples: list[QuestionTriple],
+        *,
+        calibration_triples: list[QuestionTriple] | None = None,
+        split_metadata: dict[str, Any] | None = None,
+        operator_metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         config = self.config
         random.seed(config.seed)
         torch.manual_seed(config.seed)
         if self.device.type == "cuda":
             torch.cuda.manual_seed_all(config.seed)
-        train_form, validation_form, form_meta = split_by_forms(
-            triples, config.holdout_forms
-        )
-        _, validation_operators, operator_meta = split_by_operators(
-            triples,
-            config.holdout_operator_combinations,
-        )
+        if calibration_triples is None:
+            if split_metadata is not None or operator_metadata is not None:
+                raise ValueError(
+                    "Explicit split metadata requires explicit calibration triples"
+                )
+            train_form, validation_form, form_meta = split_by_forms(
+                triples, config.holdout_forms
+            )
+            _, validation_operators, operator_meta = split_by_operators(
+                triples,
+                config.holdout_operator_combinations,
+            )
+        else:
+            train_form = list(triples)
+            validation_form = list(calibration_triples)
+            if not train_form or not validation_form:
+                raise ValueError(
+                    "Explicit training and calibration sets must be nonempty"
+                )
+            form_meta = split_metadata or {"strategy": "explicit_calibration"}
+            operator_meta = operator_metadata or {"strategy": "explicit_calibration"}
         artifacts = RunArtifacts.create(
             config.output_dir,
             config=config.to_dict(),

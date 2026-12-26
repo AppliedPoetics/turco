@@ -12,6 +12,7 @@ from form_model.m3_model import (
     fit_temperature,
     loss_fn,
 )
+from form_model.m3_predict import OptionDebertaPredictor
 from form_model.m3_train import M3Trainer, TrainingConfig
 from form_model.pronunciation import CMUDictionary
 from form_model.questions import Question, QuestionOption, QuestionTriple
@@ -142,6 +143,26 @@ def test_model_loss_backprop_and_temperature():
     assert "reliability" in metrics["all"]
 
 
+def test_predictor_returns_option_id_distributions():
+    triples = [triple(), triple(question_type="score")]
+    predictor = OptionDebertaPredictor(
+        OptionDebertaClassifier(TinyBackbone()),
+        OptionMarkerCollator(FakeTokenizer(), phonetic=False),
+        temperatures={"choice": 2.0, "score": 0.5},
+    )
+    raw_logits, _, masks, types = predictor.predict_logits(triples)
+    assert raw_logits.shape == (2, 2)
+    assert masks.shape == (2, 2)
+    assert types == ["choice", "score"]
+    outputs = predictor.predict(triples)
+    assert len(outputs) == 2
+    for item, expected in zip(outputs, triples, strict=True):
+        identifiers = {option.identifier for option in expected.question.options}
+        assert set(item["probabilities"]) == identifiers
+        assert abs(sum(item["probabilities"].values()) - 1.0) < 1e-6
+        assert item["predicted"] in identifiers
+
+
 def test_operator_holdout_uses_composition():
     held = split_by_operators(
         [triple("rhymed_quatrain"), triple("refrain_octave")],
@@ -192,6 +213,31 @@ def test_smoke_training_writes_checkpoint_and_metrics(tmp_path):
     assert metadata["runtime"] == {"device": "cpu", "bf16": False}
     assert len(metadata["config_sha256"]) == 64
     assert (output / "COMPLETED").is_file()
+
+
+def test_explicit_calibration_bypasses_synthetic_splits(tmp_path):
+    config = TrainingConfig(
+        output_dir=str(tmp_path),
+        batch_size=1,
+        max_steps=1,
+        eval_every=1,
+        log_every=1,
+    )
+    trainer = M3Trainer(
+        config,
+        model=OptionDebertaClassifier(TinyBackbone()),
+        collator=OptionMarkerCollator(FakeTokenizer(), phonetic=False),
+    )
+    split = {"strategy": "whole_poem_structural_and_operator_holdouts"}
+    summary = trainer.train(
+        [triple("rhymed_quatrain")],
+        calibration_triples=[triple("refrain_octave")],
+        split_metadata=split,
+        operator_metadata=split,
+    )
+    assert summary["split"] == split
+    assert summary["operator_split"] == split
+    assert summary["steps"] == 1
 
 
 def test_config_files_parse():

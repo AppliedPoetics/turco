@@ -132,11 +132,44 @@ ignored by Git; the returned summary's `run_dir` identifies the artifact path.
 The included full configuration remains fixture-scale; it is not yet the
 outline's eventual 200k-example training run or M4 real-poem evaluation.
 
+## M4 real-poem gate
+
+M4 adds objective real-poem questions, alternative-parse soft targets,
+poem-disjoint train/calibration/test splits, checkpoint fine-tuning, batched
+inference, calibration-shift analysis, and complete evaluation logs:
+
+```bash
+uv run form-analyzer m4-train configs/m4-real.json
+```
+
+PoeTree remains a hard data gate: its English archive is CC BY-SA 4.0, but
+source-level underlying rights must also be reviewed. No real-poem metrics are
+claimed until that manifest and the evaluation gates pass. See
+[M4 real poems](docs/m4.md) and [data sources](docs/data-sources.md).
+
+## M5 specification proposer
+
+M5 adds deterministic form-spec mutation/crossover, structural feasibility
+checks, objective scoring hooks, lineage, novelty, and diversity-ranked
+shortlists. It does not instantiate skeletons or generate poems:
+
+```bash
+uv run form-analyzer m5-propose configs/m5-small.json
+```
+
+The small run writes `reports/m5/shortlist.json`. Its structural score is not a
+trained M4 model score or a judgment of poetic quality. See
+[M5 specification-only proposer](docs/m5.md).
+
 ## Checkpoint status
 
 - **M1:** PASS — 9/9 positive instances and 21/21 intended near-miss detections.
 - **M2:** PASS — 89 questions and 7/7 intended target changes, with all 12
   refreshed review records approved.
+- **M3:** Fixture training complete; this is not real-poem evidence.
+- **M4:** BLOCKED pending PoeTree source-level rights review; no real metrics
+  are claimed.
+- **M5:** Structural shortlist ready; M4 model scoring remains unavailable.
 
 See `reports/m1/report.md` and `reports/m2/report.md`.
 

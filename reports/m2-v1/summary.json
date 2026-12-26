@@ -14,22 +14,22 @@
   "target_change_failures": [],
   "machine_gate_pass": true,
   "review": {
-    "status": "pending",
-    "approved": 8,
+    "status": "passed",
+    "approved": 12,
     "disagreements": 0,
     "unclear": 0,
-    "pending": 4,
+    "pending": 0,
     "records": 12,
     "counts": {
-      "agree": 8,
       "disagree": 0,
-      "pending": 4,
-      "unclear": 0
+      "unclear": 0,
+      "pending": 0,
+      "agree": 12
     }
   },
   "review_path": "data/reviews/m2-v1/review_sample.jsonl",
-  "status": "machine_passed_review_pending",
-  "gate_pass": false,
+  "status": "passed",
+  "gate_pass": true,
   "baselines": {
     "analyzer_self_consistency": {
       "baseline": "analyzer_self_consistency",

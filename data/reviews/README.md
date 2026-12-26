@@ -15,3 +15,11 @@ Include a reviewer identifier and notes for ambiguous cases. Do not mark records
 approved merely to advance the gate. Completed reviews and future annotation
 bundles serve different purposes: this directory is for milestone acceptance,
 while `data/annotations/` is for reusable form-evaluation data.
+
+## M2.5 browser interface
+
+Run `form-analyzer review serve` and open `http://127.0.0.1:8765`. The interface
+provides filtering, evidence display, blind review, and decision history. It
+stores decisions in `m2/decisions.jsonl` without changing the source sample.
+`decisions.bak`, lock, and temporary files are ignored by Git. See
+`docs/m2.5.md` for SSH tunneling and the gate workflow.

@@ -173,7 +173,18 @@ def build_parser() -> argparse.ArgumentParser:
     m2_gate.add_argument("--output-dir", default="reports/m2")
     m2_gate.add_argument("--seeds", default="0")
     m2_gate.add_argument("--review-path", default=str(DEFAULT_REVIEW_PATH))
+    m2_gate.add_argument("--decisions", help="Optional M2.5 decision log path")
     m2_gate.add_argument("--llm", action="store_true")
+
+    review = commands.add_parser("review", help="M2.5 local human reviewer")
+    review_commands = review.add_subparsers(dest="review_command", required=True)
+    review_serve = review_commands.add_parser("serve")
+    review_serve.add_argument("--host", default="127.0.0.1")
+    review_serve.add_argument("--port", type=int, default=8765)
+    review_serve.add_argument("--review-file", default=str(DEFAULT_REVIEW_PATH))
+    review_serve.add_argument("--decisions")
+    review_serve.add_argument("--blind", action="store_true")
+    review_serve.add_argument("--open-browser", action="store_true")
 
     annotations = commands.add_parser(
         "evaluate-annotations",
@@ -245,6 +256,32 @@ def main(argv: Sequence[str] | None = None) -> int:
                 Path(args.output).write_text(serialized, encoding="utf-8")
             return 0
 
+        if args.command == "review":
+            if args.host not in {"127.0.0.1", "localhost", "::1"}:
+                raise ValueError(
+                    "M2.5 is local-only; use an SSH tunnel instead of a remote host"
+                )
+            import uvicorn
+
+            from form_model.review_app import create_app
+            from form_model.reviews import ReviewStore
+
+            decision_path = (
+                Path(args.decisions)
+                if args.decisions
+                else Path(args.review_file).with_name("decisions.jsonl")
+            )
+            store = ReviewStore(Path(args.review_file), decision_path)
+            app = create_app(store, blind=args.blind)
+            url = f"http://{args.host}:{args.port}"
+            print(f"M2.5 reviewer: {url}", flush=True)
+            if args.open_browser:
+                import webbrowser
+
+                webbrowser.open(url)
+            uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+            return 0
+
         if args.command == "realize":
             from form_model.m1 import write_realization
 
@@ -283,6 +320,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 seeds=tuple(int(value) for value in args.seeds.split(",")),
                 output_dir=args.output_dir,
                 review_path=args.review_path,
+                decision_path=args.decisions,
                 use_llm=args.llm,
             )
         elif args.command == "m1-gate":

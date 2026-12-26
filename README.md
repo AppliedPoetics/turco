@@ -90,6 +90,27 @@ The M0 gate in the outline is to **measure and report** agreement; it does not
 specify a minimum passing percentage. Reports therefore describe measurement
 coverage and errors separately and do not invent a pass/fail threshold.
 
+## Version 0.5.0: M2.5 local reviewer
+
+M2.5 adds a local-only FastAPI review app for auditing question targets and form
+annotations. See [the reviewer guide](docs/m2.5.md).
+
+```bash
+.venv/bin/form-analyzer m2-gate --seeds 0
+.venv/bin/form-analyzer review serve
+# Open http://127.0.0.1:8765
+```
+
+The queue includes filters and progress tracking. Record pages show the poem,
+question, target distribution, constraint evidence, and decision history. Use
+`--blind` to hide analyzer answers until reviewers form an initial judgment.
+
+Source annotations are never rewritten. Decisions are appended to
+`data/reviews/m2/decisions.jsonl` with locking, atomic writes, backups, reviewer
+identity, timestamps, and analyzer versions. `m2-gate` reads the latest decision
+per record, so UI approvals advance M2 without manual JSONL edits. Non-loopback
+hosts are rejected; use SSH tunneling for a droplet.
+
 ## Checkpoint status
 
 - **M1:** PASS — 9/9 positive instances and 21/21 intended near-miss detections.
@@ -218,6 +239,8 @@ src/form_model/
   questions.py         Typed questions and soft target distributions
   baselines.py         Analyzer, uniform, and droplet LLM baselines
   m2.py                M2 generation, baseline, and review gate
+  reviews.py           Stable records and atomic append-only decisions
+  review_app.py        Local M2.5 FastAPI reviewer
   splits.py            Deterministic poem-level development/validation splits
   evaluation.py        Gold agreement metrics and disagreement logs
   datasets/            Haider TEI and Chicago raw readers

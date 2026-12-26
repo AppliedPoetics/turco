@@ -117,7 +117,20 @@ def _write_review_sample(path: Path, triples: list[QuestionTriple]) -> None:
     )
 
 
-def _review_status(path: Path, expected_records: int) -> dict[str, Any]:
+def _review_status(
+    path: Path,
+    expected_records: int,
+    decision_path: str | Path | None = None,
+) -> dict[str, Any]:
+    decision_path = (
+        Path(decision_path)
+        if decision_path is not None
+        else path.with_name("decisions.jsonl")
+    )
+    if decision_path.exists():
+        from form_model.reviews import ReviewStore
+
+        return ReviewStore(path, decision_path).progress()
     if not path.exists():
         return {
             "status": "pending",
@@ -215,6 +228,7 @@ def run_m2_gate(
     seeds: Iterable[int] = (0,),
     output_dir: str | Path = "reports/m2",
     review_path: str | Path = DEFAULT_REVIEW_PATH,
+    decision_path: str | Path | None = None,
     use_llm: bool = False,
 ) -> dict[str, Any]:
     seeds = tuple(seeds)
@@ -224,7 +238,7 @@ def run_m2_gate(
     review_path = Path(review_path)
     sample = _select_review_sample(triples)
     _write_review_sample(review_path, sample)
-    review = _review_status(review_path, len(sample))
+    review = _review_status(review_path, len(sample), decision_path)
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
     (output / "question_triples.jsonl").write_text(

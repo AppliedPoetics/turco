@@ -4,17 +4,21 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "form-model"
-version = "0.4.0"
+version = "0.5.0"
 description = "A symbolic poetry-form analyzer and gold-corpus evaluation harness"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+  "fastapi>=0.115,<1",
   "prosodic==3.10.0",
+  "python-multipart>=0.0.20,<1",
+  "uvicorn>=0.30,<1",
 ]
 
 [project.optional-dependencies]
 dev = [
   "build>=1.2",
+  "httpx2",
   "pytest>=9.0",
 ]
 
@@ -26,6 +30,9 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 form_model = ["resources/cmudict/*"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/form_model/review_app.py" = ["E501"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

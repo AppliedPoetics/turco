@@ -8,3 +8,6 @@ dist/
 data/sources/
 reports/**/*.jsonl
 reports/**/*.stdout.json
+data/reviews/**/*.bak
+data/reviews/**/*.lock
+data/reviews/**/*.tmp

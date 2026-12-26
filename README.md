@@ -1,0 +1,169 @@
+# Form model — M0 symbolic analyzer
+
+This repository implements the first milestone of the poetry form-model
+outline: **CMUdict + Prosodic + rhyme detection, a structured form record per
+poem, and disagreement reports against the Haider and Chicago gold labels**.
+It does not generate poems or train subjective labels.
+
+## What is included
+
+- English plain-text parsing with stable line numbers and stanza breaks.
+- Vendored upstream CMUdict ARPABET variants, stress markers, and rime tools.
+- Prosodic 3.10 IPA syllables, best metrical parses, classical feet, and
+  retained alternative parses with explicitly heuristic ambiguity weights.
+- Within-stanza perfect/slant/assonance rhyme relations, pair evidence, and
+  normalized rhyme schemes.
+- Haider EPG64 TEI and Chicago raw-corpus readers.
+- JSON summaries plus JSONL disagreement and data-issue logs.
+- Pinned corpus downloads, package resources, tests, and schema/license docs.
+
+## Setup
+
+Python 3.12 is recommended. The project uses `uv` in the commands below, but a
+normal virtual environment and `pip` work as well.
+
+```bash
+uv python install 3.12
+uv sync --python 3.12 --extra dev
+```
+
+`uv.lock` pins the resolved dependency set. Equivalent `venv`/`pip` setup also
+works: install the project with `.[dev]` in a Python 3.12 environment.
+
+Prosodic uses **eSpeak** for words missing from its dictionary. On Debian or
+Ubuntu:
+
+```bash
+sudo apt-get install espeak-ng libespeak-ng1 libespeak-ng-dev
+```
+
+See Prosodic's documentation for macOS and Windows eSpeak installation.
+Analysis still works for dictionary-covered words without eSpeak, but coverage
+and evaluation results will differ.
+
+## Analyze a poem
+
+Blank lines delimit stanzas. Output is JSON on stdout by default.
+
+```bash
+.venv/bin/form-analyzer analyze poem.txt --output poem.form.json
+cat poem.txt | .venv/bin/form-analyzer analyze -
+```
+
+Skip expensive or unneeded stages:
+
+```bash
+.venv/bin/form-analyzer analyze poem.txt --no-meter
+.venv/bin/form-analyzer analyze poem.txt --no-rhyme
+.venv/bin/form-analyzer analyze poem.txt --rhyme-types perfect
+```
+
+The default accepts `perfect,slant`; `perfect,slant,assonance` is also
+available. Run whole-form checks with `--forms all` or a comma-separated list,
+for example `--forms villanelle,pantoum`. See
+[the form-record guide](docs/form-record.md) and
+[whole-form specifications](docs/form-specs.md) for fields and limitations.
+
+## Reproduce the M0 evaluation
+
+Fetch the exact pinned, sparse corpus checkouts:
+
+```bash
+.venv/bin/python scripts/fetch_m0_data.py
+```
+
+Run both evaluators:
+
+```bash
+.venv/bin/form-analyzer evaluate-haider data/sources/haider
+.venv/bin/form-analyzer evaluate-chicago data/sources/chicago
+```
+
+Each writes `summary.json`, `disagreements.jsonl`, and `data_issues.jsonl`
+under `reports/m0/<dataset>/`. After both runs, render a compact overview with
+`.venv/bin/python scripts/render_m0_report.py`; it writes `reports/m0/report.md`.
+For a quick smoke run, add `--limit 2` to Haider
+(poems) or `--limit 10` to Chicago (stanzas). Chicago also supports
+`--authors wyatt,pope` and `--rhyme-types`.
+
+The M0 gate in the outline is to **measure and report** agreement; it does not
+specify a minimum passing percentage. Reports therefore describe measurement
+coverage and errors separately and do not invent a pass/fail threshold.
+
+## Version 0.2.0 programming improvements
+
+Version 0.2.0 adds configurable fixes without requiring new annotations:
+
+- explicit `repetition` evidence for repeated end words;
+- a configurable slant-nucleus ceiling and nucleus/coda distances on links;
+- hybrid rhyme grouping: strong perfect/repetition groups plus weak merges that
+  require complete cross-group evidence (strict complete-link is also available);
+- pattern-deduplicated, foot/length-diverse meter alternatives;
+- optional poem-level meter consensus;
+- `hard`, `soft`, and `abstain` label statuses;
+- poem-wide global rhyme, exact/near line repetitions, refrains, and closing repetitions;
+- explicit villanelle, pantoum, sestina, and Shakespearean-sonnet checks;
+- deterministic development/validation poem splits and regression comparison reports.
+
+Use `--help` on either evaluation command for all options. To reproduce the old
+rhyme behavior, use `--no-repetition --no-slant-nucleus-cap
+--rhyme-grouping transitive`. Use `--no-poem-meter` for independent line
+selection. `scripts/compare_m0_reports.py` reports metric deltas and fixed,
+introduced, or changed disagreements between two runs.
+
+## Current pinned baseline
+
+The complete [version 0.1.0 M0 agreement report](reports/m0/baseline/report.md)
+and JSONL logs are preserved in the working tree. New experiments are written
+under `reports/experiments/` instead of overwriting that baseline. Summary JSON
+and regression metrics are versioned; generated JSONL disagreement logs are
+kept locally and can be reproduced with the evaluation commands.
+
+| Evaluation | Main results | Coverage |
+| --- | --- | --- |
+| Haider: 62 poems, 1,212 valid lines | 56.93% exact best-parse accuracy; 66.17% retained-alternative coverage; 92.00% position accuracy on length-matched lines | 99.51%; 0 analyzer errors; 6 unannotated non-verse lines |
+| Chicago: 1,322 poems, 11,597 valid stanzas | 47.27% exact scheme accuracy; 61.62% pairwise precision; 85.15% pairwise recall; 71.50% pairwise F1 | 99.82%; 0 analyzer errors; 21 invalid gold records; 1 documented sanitation warning |
+
+These are baselines for improving the oracle, not quality thresholds. Haider
+alternatives recover 112 lines beyond the best parse. In the Chicago
+disagreement logs, 25,028 false positives are direct slant links, making slant
+acceptance the first review target before M1.
+
+## Tests
+
+```bash
+.venv/bin/python -m pytest
+```
+
+## Source layout
+
+```text
+src/form_model/
+  analyzer.py          Prosodic/CMUdict orchestration
+  models.py            Serializable form-record dataclasses
+  poem.py              Plain-text line/stanza parsing
+  pronunciation.py     CMUdict, stress, and ARPABET rime primitives
+  rhyme.py             Rhyme groups, schemes, and pair comparisons
+  form_specs.py        Evidence-producing whole-poem form specifications
+  splits.py            Deterministic poem-level development/validation splits
+  evaluation.py        Gold agreement metrics and disagreement logs
+  datasets/            Haider TEI and Chicago raw readers
+  resources/cmudict/   Pinned upstream dictionary and its license
+scripts/
+  fetch_m0_data.py     Pinned sparse corpus downloads
+  render_m0_report.py   Markdown overview of both evaluations
+  compare_m0_reports.py Fixed/introduced/changed disagreement comparison
+docs/
+  form-record.md
+  data-sources.md
+tests/
+```
+
+## Important boundaries
+
+Alternative-parse weights are not calibrated probabilities. Rhyme and meter
+labels inherit analyzer and historical-pronunciation errors. The Haider report
+separates exact best-parse accuracy from alternative coverage, and the Chicago
+report separates exact scheme matches from pairwise rhyme precision/recall.
+These are diagnostics for improving the symbolic oracle before M1, not claims
+about poetic merit.

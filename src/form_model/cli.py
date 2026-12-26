@@ -1,0 +1,241 @@
+"""Command-line interface for analysis and M0 evaluation."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Sequence
+
+from form_model import __version__
+from form_model.analyzer import FormAnalyzer
+from form_model.evaluation import evaluate_chicago, evaluate_haider
+
+
+def _rhyme_types(value: str | None) -> tuple[str, ...]:
+    if value is None:
+        return ("perfect", "slant")
+    return tuple(part.strip() for part in value.split(",") if part.strip())
+
+
+def _add_rhyme_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--rhyme-types",
+        default="perfect,slant",
+        help="Accepted relations: comma-separated perfect, slant, assonance",
+    )
+    parser.add_argument(
+        "--rhyme-grouping",
+        choices=("complete", "hybrid", "transitive"),
+        default="hybrid",
+        help="Require direct links within groups, or use baseline transitive closure",
+    )
+    parser.add_argument(
+        "--rhyme-merge-min-support",
+        type=float,
+        default=1.0,
+        help="Required cross-group evidence for hybrid weak merges (default: 1.0)",
+    )
+    parser.add_argument(
+        "--slant-nucleus-max",
+        type=float,
+        default=0.5,
+        help="Maximum nucleus distance for slant rhymes (default: 0.5)",
+    )
+    parser.add_argument(
+        "--no-slant-nucleus-cap",
+        action="store_true",
+        help="Reproduce the baseline's uncapped slant-nucleus behavior",
+    )
+    parser.add_argument(
+        "--no-repetition",
+        action="store_true",
+        help="Do not treat repeated end words as repetition evidence",
+    )
+
+
+def _add_meter_options(parser: argparse.ArgumentParser) -> None:
+    meter_group = parser.add_mutually_exclusive_group()
+    meter_group.add_argument(
+        "--poem-meter",
+        dest="poem_meter",
+        action="store_true",
+        default=False,
+        help="Opt into poem-consensus meter selection",
+    )
+    meter_group.add_argument(
+        "--no-poem-meter",
+        dest="poem_meter",
+        action="store_false",
+        help="Select each line's meter independently (default)",
+    )
+    parser.add_argument(
+        "--poem-meter-max-delta",
+        type=float,
+        default=1.0,
+        help="Maximum score penalty for a poem-consensus override (default: 1.0)",
+    )
+    parser.add_argument(
+        "--max-alternatives",
+        type=int,
+        default=32,
+        help="Maximum diverse meter alternatives per line (default: 32)",
+    )
+
+
+def _form_names(value: str | None) -> tuple[str, ...]:
+    if not value:
+        return ()
+    if value == "all":
+        from form_model.form_specs import NAMED_SPECS
+
+        return tuple(NAMED_SPECS)
+    return tuple(part.strip() for part in value.split(",") if part.strip())
+
+
+def _analyzer(args: argparse.Namespace) -> FormAnalyzer:
+    return FormAnalyzer(
+        rhyme_types=_rhyme_types(getattr(args, "rhyme_types", None)),
+        max_alternatives=getattr(args, "max_alternatives", 32),
+        include_repetition=not getattr(args, "no_repetition", False),
+        slant_nucleus_max=(
+            None
+            if getattr(args, "no_slant_nucleus_cap", False)
+            else getattr(args, "slant_nucleus_max", 0.5)
+        ),
+        rhyme_grouping=getattr(args, "rhyme_grouping", "hybrid"),
+        rhyme_merge_min_support=getattr(args, "rhyme_merge_min_support", 1.0),
+        poem_meter=getattr(args, "poem_meter", False),
+        poem_meter_max_delta=getattr(args, "poem_meter_max_delta", 1.0),
+        poem_structure=not getattr(args, "no_poem_structure", False),
+        named_forms=_form_names(getattr(args, "forms", None)),
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="form-analyzer")
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {__version__}"
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    analyze = commands.add_parser(
+        "analyze", help="Write a JSON form record for one plain-text poem"
+    )
+    analyze.add_argument("input", help="Poem path, or - for standard input")
+    analyze.add_argument(
+        "--output", "-o", default="-", help="JSON destination, or - for stdout"
+    )
+    analyze.add_argument(
+        "--no-meter", action="store_true", help="Skip metrical parsing"
+    )
+    analyze.add_argument("--no-rhyme", action="store_true", help="Skip rhyme detection")
+    analyze.add_argument(
+        "--forms",
+        help=(
+            "Comma-separated whole-form checks, or all: "
+            "villanelle,pantoum,sestina,shakespearean_sonnet"
+        ),
+    )
+    analyze.add_argument(
+        "--no-poem-structure",
+        action="store_true",
+        help="Skip global rhyme, repetition, and other poem-wide structure",
+    )
+    _add_rhyme_options(analyze)
+    _add_meter_options(analyze)
+
+    haider = commands.add_parser(
+        "evaluate-haider", help="Measure agreement with Haider EPG64"
+    )
+    haider.add_argument(
+        "data_dir", help="Haider repository, SmallGold, or meter directory"
+    )
+    haider.add_argument("--output-dir", default="reports/m0/haider")
+    haider.add_argument("--limit", type=int, help="Evaluate at most this many poems")
+    haider.add_argument(
+        "--split",
+        choices=("all", "development", "validation"),
+        default="all",
+        help="Deterministic poem-level subset",
+    )
+    _add_meter_options(haider)
+
+    chicago = commands.add_parser(
+        "evaluate-chicago", help="Measure agreement with Chicago English gold"
+    )
+    chicago.add_argument("data_dir", help="Chicago repository or english_raw directory")
+    chicago.add_argument("--output-dir", default="reports/m0/chicago")
+    chicago.add_argument("--limit", type=int, help="Evaluate at most this many stanzas")
+    chicago.add_argument(
+        "--authors", help="Comma-separated raw-file basenames, such as wyatt,pope"
+    )
+    chicago.add_argument(
+        "--split",
+        choices=("all", "development", "validation"),
+        default="all",
+        help="Deterministic poem-level subset",
+    )
+    _add_rhyme_options(chicago)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "analyze":
+            text = (
+                sys.stdin.read()
+                if args.input == "-"
+                else Path(args.input).read_text(encoding="utf-8")
+            )
+            record = _analyzer(args).analyze(
+                text,
+                source={} if args.input == "-" else {"path": args.input},
+                meter=not args.no_meter,
+                rhyme=not args.no_rhyme,
+            )
+            serialized = (
+                json.dumps(
+                    record.to_dict(), indent=2, ensure_ascii=False, allow_nan=False
+                )
+                + "\n"
+            )
+            if args.output == "-":
+                sys.stdout.write(serialized)
+            else:
+                Path(args.output).write_text(serialized, encoding="utf-8")
+            return 0
+
+        if args.command == "evaluate-haider":
+            summary = evaluate_haider(
+                args.data_dir,
+                analyzer=_analyzer(args),
+                output_dir=args.output_dir,
+                limit=args.limit,
+                split=args.split,
+            )
+        elif args.command == "evaluate-chicago":
+            authors = set(args.authors.split(",")) if args.authors else None
+            summary = evaluate_chicago(
+                args.data_dir,
+                analyzer=_analyzer(args),
+                output_dir=args.output_dir,
+                limit=args.limit,
+                authors=authors,
+                split=args.split,
+            )
+        else:  # pragma: no cover - argparse enforces the command choices
+            parser.error(f"Unknown command: {args.command}")
+        json.dump(summary, sys.stdout, indent=2, ensure_ascii=False, allow_nan=False)
+        sys.stdout.write("\n")
+        return 0
+    except (FileNotFoundError, ValueError, RuntimeError) as error:
+        parser.exit(2, f"form-analyzer: error: {error}\n")
+    return 2
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())

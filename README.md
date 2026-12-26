@@ -10,7 +10,7 @@ in particular. We began this work for two reasons, both of them also references,
 
 > Art resides as much in the process as in the product. Personally, I'd rather AI provide the prompt and I do the hard graft — that's the fun part.
 
-and the development of the [Jev](https://typesafe.ai/) model, both of which reflect uses/views of machine learning (ML)/artificial intelligence(AI)/LLM that
+and the development of the [Jev](https://typesafe.ai/) model, both of which reflect uses/views of machine learning (ML)/artificial intelligence (AI)/LLM that
 enable creation rather than substitute for it. Both the statement and the model answer fundamental questions about their domains which allow us to, in turn,
 ask more complicated and, therefore, more interesting questions.
 

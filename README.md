@@ -12,7 +12,7 @@ in particular. We began this work for two reasons, both of them also references,
 
 and the development of the [Jev](https://typesafe.ai/) model, both of which reflect uses/views of machine learning (ML)/artificial intelligence(AI)/LLM that
 enable creation rather than substitute for it. Both the statement and the model answer fundamental questions about their domains which allow us to, in turn,
-ask more complicated or interesteing questions.
+ask more complicated and, thereby, interesting questions.
 
 This model generates nothing; but, it can provide something.
 

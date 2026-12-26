@@ -113,6 +113,22 @@ identity, timestamps, and analyzer versions. `m2-gate` reads the latest decision
 per record, so UI approvals advance M2 without manual JSONL edits. Non-loopback
 hosts are rejected; use SSH tunneling for a droplet.
 
+## Version 0.6.0: M3 first model
+
+M3 adds the DeBERTa-v3-small training pipeline, option-marker collation,
+soft-target losses, held-out evaluation, checkpoints, and per-type temperature
+scaling. See [M3 first model](docs/m3.md).
+
+```bash
+uv run form-analyzer m3-smoke --device cuda --output-dir checkpoints/m3-smoke
+uv run form-analyzer m3-train configs/m3-small.json
+```
+
+The smoke command runs two real optimizer steps and writes
+`best_model/option_head.pt`, tokenizer files, a summary, and calibration data.
+The included full configuration remains fixture-scale; it is not yet the
+outline's eventual 200k-example training run or M4 real-poem evaluation.
+
 ## Checkpoint status
 
 - **M1:** PASS — 9/9 positive instances and 21/21 intended near-miss detections.
@@ -241,6 +257,10 @@ src/form_model/
   questions.py         Typed questions and soft target distributions
   baselines.py         Analyzer, uniform, and droplet LLM baselines
   m2.py                M2 generation, baseline, and review gate
+  m3_data.py           Option/phonetic collation and holdout splits
+  m3_model.py          DeBERTa option classifier, loss, and calibration
+  m3_train.py          Optimizer, checkpoints, and held-out evaluation
+  m3.py                Smoke and config-driven training commands
   reviews.py           Stable records and atomic append-only decisions
   review_app.py        Local M2.5 FastAPI reviewer
   splits.py            Deterministic poem-level development/validation splits

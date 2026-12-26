@@ -4,14 +4,19 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "form-model"
-version = "0.5.2"
+version = "0.6.0"
 description = "A symbolic poetry-form analyzer and gold-corpus evaluation harness"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
   "fastapi>=0.115,<1",
   "prosodic==3.10.0",
+  "protobuf>=5.29,<7",
   "python-multipart>=0.0.20,<1",
+  "tiktoken>=0.9,<1",
+  "sentencepiece>=0.2.0,<1",
+  "torch>=2.4,<3",
+  "transformers>=4.46,<6",
   "uvicorn>=0.30,<1",
 ]
 

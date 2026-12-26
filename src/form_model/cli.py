@@ -176,6 +176,15 @@ def build_parser() -> argparse.ArgumentParser:
     m2_gate.add_argument("--decisions", help="Optional M2.5 decision log path")
     m2_gate.add_argument("--llm", action="store_true")
 
+    m3_smoke = commands.add_parser(
+        "m3-smoke", help="Run a tiny DeBERTa M3 training job"
+    )
+    m3_smoke.add_argument("--output-dir", default="checkpoints/m3-smoke")
+    m3_smoke.add_argument("--device", default="auto")
+
+    m3_train = commands.add_parser("m3-train", help="Train M3 from a JSON config")
+    m3_train.add_argument("config")
+
     review = commands.add_parser("review", help="M2.5 local human reviewer")
     review_commands = review.add_subparsers(dest="review_command", required=True)
     review_serve = review_commands.add_parser("serve")
@@ -269,7 +278,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                 Path(args.output).write_text(serialized, encoding="utf-8")
             return 0
 
-        if args.command == "review":
+        if args.command == "m3-smoke":
+            from form_model.m3 import run_m3_smoke
+
+            summary = run_m3_smoke(
+                output_dir=args.output_dir,
+                device=args.device,
+            )
+        elif args.command == "m3-train":
+            from form_model.m3 import run_m3_config
+
+            summary = run_m3_config(args.config)
+        elif args.command == "review":
             if args.review_command == "refresh":
                 from form_model.reviews import refresh_review_sample
 

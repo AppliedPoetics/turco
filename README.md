@@ -4,6 +4,18 @@ A structural reader for poetry and a laboratory for inventing poetic forms.
 It answers questions about poems with probabilities and evidence; it does not
 write poems or train on subjective judgments of merit.
 
+This project is named for [Lewis Turco](https://www.poetryfoundation.org/poets/lewis-turco), an
+influential poet and scholar of odd and invented forms. We love [this book](https://www.unmpress.com/9780826361882/the-book-of-forms/)
+in particular. We began this work for two reasons, both of them also references, namely this tweet from [@Anthony_Etherin](https://x.com/Anthony_Etherin/status/2129620675086139481)
+
+> Art resides as much in the process as in the product. Personally, I'd rather AI provide the prompt and I do the hard graft — that's the fun part.
+
+and the development of the [Jev](https://typesafe.ai/) model, both of which reflect uses/views of machine learning (ML)/artificial intelligence(AI)/LLM that
+enable creation rather than substitute for it. Both the statement and the model answer fundamental questions about their domains which allow us to, in turn,
+ask more complicated or interesteing questions.
+
+This model generates nothing; but, it can provide something.
+
 ## The desired outcome
 
 Give the model a poem and a typed question:

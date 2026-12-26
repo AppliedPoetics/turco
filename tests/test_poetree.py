@@ -150,6 +150,93 @@ def test_expected_archive_member_count_mismatch_fails_before_output(tmp_path):
     assert not output.exists()
 
 
+def test_pre1900_clearance_permits_missing_ebook_and_checks_source_year(tmp_path):
+    old = poem(
+        "old-poem",
+        source={
+            "corpus": "gutenberg",
+            "id": "old-source",
+            "year_published": 1899,
+        },
+    )
+    review = cleared_review(
+        ebook_id=None,
+        gutenberg_url=None,
+        clearance_basis="us_pre_1900_publication",
+        publication_year=1899,
+    )
+    summary, output = ingest_fixture(tmp_path, [old], {"old-poem": review})
+    assert summary["accepted"] == 1
+    accepted = read_accepted_poems(output / "accepted.jsonl")
+    assert accepted[0]["rights"]["gutenberg_ebook_id"] is None
+    assert accepted[0]["rights"]["clearance_basis"] == "us_pre_1900_publication"
+
+    mismatched = dict(review, publication_year=1898)
+    summary, _ = ingest_fixture(tmp_path, [old], {"old-poem": mismatched})
+    assert summary["accepted"] == 0
+    assert summary["rejection_reasons"] == {"rights_mismatch": 1}
+
+
+def test_2027_clearance_accepts_1931_but_not_1932(tmp_path):
+    old = poem(
+        "1931-poem",
+        source={"corpus": "gutenberg", "id": "1931-source", "year_published": 1931},
+    )
+    review = cleared_review(
+        ebook_id=None,
+        gutenberg_url=None,
+        clearance_basis="us_pre_1932_publication",
+        publication_year=1931,
+    )
+    summary, _ = ingest_fixture(tmp_path, [old], {"1931-poem": review})
+    assert summary["accepted"] == 1
+
+    later = poem(
+        "1932-poem",
+        source={"corpus": "gutenberg", "id": "1932-source", "year_published": 1932},
+    )
+    later_review = dict(review, publication_year=1932)
+    summary, _ = ingest_fixture(tmp_path, [later], {"1932-poem": later_review})
+    assert summary["accepted"] == 0
+    assert summary["rejection_reasons"] == {"rights_invalid": 1}
+
+
+def test_scholarly_attestations_cover_unknown_and_later_years(tmp_path):
+    unknown = poem(
+        "unknown-year",
+        source={"corpus": "gutenberg", "id": "unknown-source", "year_published": None},
+    )
+    unknown_review = cleared_review(
+        ebook_id=None,
+        gutenberg_url=None,
+        clearance_basis="us_pre_1932_scholarly_attestation",
+    )
+    later = poem(
+        "reviewed-1932",
+        source={"corpus": "gutenberg", "id": "later-source", "year_published": 1932},
+    )
+    later_review = cleared_review(
+        ebook_id=None,
+        gutenberg_url=None,
+        clearance_basis="us_scholarly_attestation",
+        publication_year=1932,
+    )
+    summary, output = ingest_fixture(
+        tmp_path,
+        [unknown, later],
+        {"unknown-year": unknown_review, "reviewed-1932": later_review},
+    )
+    assert summary["accepted"] == 2
+    accepted = read_accepted_poems(output / "accepted.jsonl")
+    by_id = {poem["id"]: poem for poem in accepted}
+    assert by_id["unknown-year"]["rights"]["clearance_basis"] == (
+        "us_pre_1932_scholarly_attestation"
+    )
+    assert by_id["reviewed-1932"]["rights"]["clearance_basis"] == (
+        "us_scholarly_attestation"
+    )
+
+
 def test_default_language_detector_is_deterministic():
     text = (
         "The morning light moves quietly across the garden while birds sing "
@@ -164,7 +251,7 @@ def test_default_language_detector_is_deterministic():
 def test_canonical_config_pins_archive_and_license():
     config = load_poetree_config(Path("configs/poetree-en.json"))
     assert config.archive_url == ARCHIVE_URL
-    assert config.archive_md5 == "66d12f53340624a203e81187ad865fdf"
+    assert config.archive_md5 == "19912a9e048744f6eea150a15d829c2f"
     assert config.version == "1.0.0"
     assert config.doi == DATASET_DOI
     assert config.expected_json_files == 40735

@@ -3,15 +3,48 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable, Iterator, Sequence
+from itertools import islice
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 import torch
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, IterableDataset, get_worker_info
 
 from form_model.m3_data import OptionMarkerCollator
-from form_model.m3_model import OptionDebertaClassifier, apply_temperature
+from form_model.m3_model import (
+    OptionDebertaClassifier,
+    apply_temperature,
+    cat_option_batches,
+)
 from form_model.questions import QuestionTriple
+
+
+class _ReIterableDatasetAdapter(IterableDataset):
+    def __init__(self, source: Iterable[QuestionTriple]):
+        super().__init__()
+        self.source = source
+
+    def __len__(self) -> int:
+        return len(self.source)  # type: ignore[arg-type]
+
+    def __iter__(self):
+        worker = get_worker_info()
+        values = iter(self.source)
+        if worker is not None:
+            values = islice(values, worker.id, None, worker.num_workers)
+        yield from values
+
+
+def _dataloader_dataset(triples: Iterable[QuestionTriple]) -> Iterable[QuestionTriple]:
+    if isinstance(triples, (Sequence, IterableDataset)):
+        return triples
+    return _ReIterableDatasetAdapter(triples)
+
+
+def _prediction_values(triples: Iterable[QuestionTriple]) -> Iterable[QuestionTriple]:
+    # Preserve support for one-shot iterators; re-iterable corpora stay streamed.
+    return list(triples) if isinstance(triples, Iterator) else triples
 
 
 class OptionDebertaPredictor:
@@ -93,32 +126,36 @@ class OptionDebertaPredictor:
     def predict_logits(
         self, triples: Iterable[QuestionTriple]
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, list[str]]:
-        triples = list(triples)
-        if not triples:
-            raise ValueError("Cannot predict an empty question set")
+        triples = _prediction_values(triples)
+
+        def collate(batch):
+            values = self.collator(batch, max_length=self.max_length)
+            return values, [triple.question.type for triple in batch]
+
         loader = DataLoader(
-            triples,
+            _dataloader_dataset(triples),
             batch_size=self.batch_size,
             shuffle=False,
             num_workers=self.num_workers,
-            collate_fn=lambda batch: self.collator(
-                batch, max_length=self.max_length
-            ),
+            collate_fn=collate,
         )
-        logits, targets, masks = [], [], []
+        logits, targets, masks, types = [], [], [], []
         with torch.inference_mode():
-            for batch in loader:
+            for batch, batch_types in loader:
+                types.extend(batch_types)
                 batch = {
                     key: value.to(self.device) for key, value in batch.items()
                 }
                 logits.append(self.model(batch).float().cpu())
                 targets.append(batch["target"].float().cpu())
                 masks.append(batch["target_mask"].cpu())
+        if not types:
+            raise ValueError("Cannot predict an empty question set")
         return (
-            torch.cat(logits),
-            torch.cat(targets),
-            torch.cat(masks),
-            [triple.question.type for triple in triples],
+            cat_option_batches(logits),
+            cat_option_batches(targets),
+            cat_option_batches(masks),
+            types,
         )
 
     def predict(
@@ -127,7 +164,7 @@ class OptionDebertaPredictor:
         *,
         temperatures: dict[str, float] | None = None,
     ) -> list[dict[str, Any]]:
-        triples = list(triples)
+        triples = _prediction_values(triples)
         raw_logits, _, masks, types = self.predict_logits(triples)
         scales = self.temperatures if temperatures is None else temperatures
         scaled_logits = apply_temperature(raw_logits, types, scales)

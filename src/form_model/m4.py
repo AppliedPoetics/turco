@@ -10,7 +10,13 @@ from pathlib import Path
 from typing import Any
 
 import torch
+from torch.utils.data import IterableDataset
 
+from form_model.datasets.poetree import (
+    PUBLICATION_CLEARANCE_MAX_YEARS,
+    PUBLICATION_YEAR_ATTESTATION_BASES,
+    SCHOLARLY_CLEARANCE_BASES,
+)
 from form_model.baselines import (
     AnalyzerSelfBaseline,
     OpenAICompatibleBaseline,
@@ -29,7 +35,7 @@ from form_model.m4_eval import (
 from form_model.m4_gold import run_gold_evaluations
 from form_model.questions import QuestionTriple
 
-_EXPECTED_MD5 = "66d12f53340624a203e81187ad865fdf"
+_EXPECTED_MD5 = "19912a9e048744f6eea150a15d829c2f"
 _EXPECTED_LICENSE = "CC BY-SA 4.0"
 
 
@@ -42,6 +48,8 @@ class M4Config:
     holdout_forms: tuple[str, ...] = ()
     holdout_operator_combinations: tuple[tuple[str, ...], ...] = ()
     calibration_fraction: float = 0.2
+    calibration_poem_limit: int | None = None
+    test_poem_limit: int | None = None
     max_poems: int | None = None
     llm: bool = False
     haider_path: str | None = None
@@ -92,16 +100,31 @@ def _rights_review(triple: QuestionTriple) -> dict[str, Any]:
     rights = provenance.get("rights_review")
     if not isinstance(rights, dict) or rights.get("status") != "cleared":
         raise ValueError("M4 requires a cleared rights review for every poem")
-    for key in (
-        "jurisdictions",
-        "reviewer",
-        "reviewed_at",
-        "gutenberg_ebook_id",
-        "gutenberg_url",
-        "rights_statement",
-    ):
+    for key in ("jurisdictions", "reviewer", "reviewed_at", "rights_statement"):
         if not rights.get(key):
             raise ValueError(f"M4 rights review requires {key}")
+    basis = rights.get("clearance_basis")
+    maximum_year = PUBLICATION_CLEARANCE_MAX_YEARS.get(basis)
+    if maximum_year is not None:
+        publication_year = rights.get("publication_year")
+        attested_unknown = (
+            publication_year is None and basis in PUBLICATION_YEAR_ATTESTATION_BASES
+        )
+        if not attested_unknown and (
+            type(publication_year) is not int or publication_year > maximum_year
+        ):
+            raise ValueError("M4 publication-year clearance requires a verified year")
+        source_book = provenance.get("source_book")
+        if not isinstance(source_book, dict) or source_book.get(
+            "year_published"
+        ) != publication_year:
+            raise ValueError("M4 clearance year does not match source-book metadata")
+    elif basis not in SCHOLARLY_CLEARANCE_BASES:
+        if basis is not None:
+            raise ValueError(f"Unsupported M4 clearance basis: {basis}")
+        for key in ("gutenberg_ebook_id", "gutenberg_url"):
+            if not rights.get(key):
+                raise ValueError(f"M4 rights review requires {key}")
     return rights
 
 
@@ -124,6 +147,51 @@ def _load_and_validate(config: M4Config) -> list[QuestionTriple]:
             triple for triple in triples if str(triple.source["poem_id"]) in keep
         ]
     return triples
+
+
+class _ValidatedQuestionDataset(IterableDataset):
+    """Validate rights as examples stream through training and evaluation."""
+
+    def __init__(self, source):
+        super().__init__()
+        self.source = source
+
+    def __len__(self) -> int:
+        return len(self.source)
+
+    def __iter__(self):
+        for triple in self.source:
+            _rights_review(triple)
+            yield triple
+
+    def set_epoch(self, epoch: int) -> None:
+        set_epoch = getattr(self.source, "set_epoch", None)
+        if set_epoch is not None:
+            set_epoch(epoch)
+
+
+def _training_partitions(config: M4Config):
+    source = Path(config.questions_path)
+    if source.is_dir():
+        if config.max_poems is not None:
+            raise ValueError("max_poems is not supported for partitioned bundles")
+        from form_model.m4_stream import load_question_bundle
+
+        bundle = load_question_bundle(
+            source,
+            seed=config.training_config().seed,
+        )
+        train = _ValidatedQuestionDataset(bundle.train)
+        calibration = _ValidatedQuestionDataset(bundle.calibration)
+        test = list(_ValidatedQuestionDataset(bundle.test))
+        return train, calibration, test, bundle.metadata
+    triples = _load_and_validate(config)
+    return split_real_poems(
+        triples,
+        holdout_forms=config.holdout_forms,
+        holdout_operator_combinations=config.holdout_operator_combinations,
+        calibration_fraction=config.calibration_fraction,
+    )
 
 
 def _temperature_file(path: str | None, checkpoint: str) -> tuple[dict[str, float], str | None]:
@@ -167,13 +235,7 @@ def _evaluate_model(
 
 
 def run_m4_training(config: M4Config) -> dict[str, Any]:
-    triples = _load_and_validate(config)
-    train, calibration, test, split = split_real_poems(
-        triples,
-        holdout_forms=config.holdout_forms,
-        holdout_operator_combinations=config.holdout_operator_combinations,
-        calibration_fraction=config.calibration_fraction,
-    )
+    train, calibration, test, split = _training_partitions(config)
     synthetic_temperatures, temperature_gap = _temperature_file(
         config.initial_temperature_path, config.initial_checkpoint
     )
@@ -333,7 +395,11 @@ def run_m4_training(config: M4Config) -> dict[str, Any]:
         "config": config.to_dict(),
         "input": {
             "questions_path": config.questions_path,
-            "sha256": _file_sha256(config.questions_path),
+            "sha256": _file_sha256(
+                Path(config.questions_path)
+                if Path(config.questions_path).is_file()
+                else Path(config.questions_path) / "splits.json"
+            ),
             "max_poems": config.max_poems,
         },
         "split": split,

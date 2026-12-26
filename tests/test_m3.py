@@ -79,6 +79,19 @@ def triple(spec="rhymed_quatrain", question_type="choice"):
     )
 
 
+def wide_triple():
+    options = tuple(
+        QuestionOption(f"option_{index}", str(index), "Wide option")
+        for index in range(3)
+    )
+    return QuestionTriple(
+        "time rhyme",
+        Question("wide_choice", "choice", "Which option?", options),
+        {"option_0": 1.0},
+        {"spec": "refrain_octave", "seed": 0, "kind": "positive"},
+    )
+
+
 def test_collator_preserves_markers_targets_and_types():
     collator = OptionMarkerCollator(FakeTokenizer(), phonetic=False)
     batch = collator([triple(), triple(question_type="score")], max_length=64)
@@ -144,18 +157,23 @@ def test_model_loss_backprop_and_temperature():
 
 
 def test_predictor_returns_option_id_distributions():
-    triples = [triple(), triple(question_type="score")]
+    triples = [triple(), wide_triple(), triple(question_type="score")]
     predictor = OptionDebertaPredictor(
         OptionDebertaClassifier(TinyBackbone()),
         OptionMarkerCollator(FakeTokenizer(), phonetic=False),
+        device="cpu",
+        batch_size=1,
         temperatures={"choice": 2.0, "score": 0.5},
     )
     raw_logits, _, masks, types = predictor.predict_logits(triples)
-    assert raw_logits.shape == (2, 2)
-    assert masks.shape == (2, 2)
-    assert types == ["choice", "score"]
+    assert raw_logits.shape == (3, 3)
+    assert masks.shape == (3, 3)
+    assert not masks[0, 2]
+    assert masks[1, 2]
+    assert not masks[2, 2]
+    assert types == ["choice", "choice", "score"]
     outputs = predictor.predict(triples)
-    assert len(outputs) == 2
+    assert len(outputs) == 3
     for item, expected in zip(outputs, triples, strict=True):
         identifiers = {option.identifier for option in expected.question.options}
         assert set(item["probabilities"]) == identifiers
@@ -177,6 +195,7 @@ def test_operator_holdout_uses_composition():
 def test_smoke_training_writes_checkpoint_and_metrics(tmp_path):
     config = TrainingConfig(
         output_dir=str(tmp_path),
+        device="cpu",
         batch_size=1,
         max_steps=2,
         eval_every=2,
@@ -218,6 +237,7 @@ def test_smoke_training_writes_checkpoint_and_metrics(tmp_path):
 def test_explicit_calibration_bypasses_synthetic_splits(tmp_path):
     config = TrainingConfig(
         output_dir=str(tmp_path),
+        device="cpu",
         batch_size=1,
         max_steps=1,
         eval_every=1,
@@ -231,7 +251,7 @@ def test_explicit_calibration_bypasses_synthetic_splits(tmp_path):
     split = {"strategy": "whole_poem_structural_and_operator_holdouts"}
     summary = trainer.train(
         [triple("rhymed_quatrain")],
-        calibration_triples=[triple("refrain_octave")],
+        calibration_triples=[triple("refrain_octave"), wide_triple()],
         split_metadata=split,
         operator_metadata=split,
     )

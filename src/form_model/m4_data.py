@@ -243,6 +243,55 @@ def _shuffled_options(
     return remapped_options, remapped_target
 
 
+def _stress_option_distribution(
+    pattern_weights: dict[str, float], *, poem_id: str, question_key: str
+) -> tuple[tuple[QuestionOption, ...], dict[str, float], dict[str, Any] | None]:
+    """Bound option length while retaining full alternative evidence separately."""
+    ordered = sorted(pattern_weights, key=lambda key: (-pattern_weights[key], key))
+    individual = ordered[:15]
+    remaining = ordered[15:]
+    patterns = [*individual, *(["__other__"] if remaining else [])]
+    options = tuple(
+        QuestionOption(
+            f"pattern_{index}",
+            "Other stress patterns" if pattern == "__other__" else pattern,
+            (
+                "Combined analyzer weight for unlisted alternatives."
+                if pattern == "__other__"
+                else ""
+            ),
+        )
+        for index, pattern in enumerate(patterns, 1)
+    )
+    target = {
+        f"pattern_{index}": (
+            math.fsum(pattern_weights[pattern] for pattern in remaining)
+            if pattern == "__other__"
+            else pattern_weights[pattern]
+        )
+        for index, pattern in enumerate(patterns, 1)
+    }
+    aggregation = None
+    if remaining:
+        aggregation = {
+            "individual_alternative_count": len(individual),
+            "aggregated_alternative_count": len(remaining),
+            "aggregated_patterns": remaining,
+            "aggregated_weight": math.fsum(
+                pattern_weights[pattern] for pattern in remaining
+            ),
+            "full_evidence_preserved": True,
+        }
+    options, target = _shuffled_options(
+        options,
+        target,
+        poem_id=poem_id,
+        question_key=question_key,
+        identifier_prefix="pattern",
+    )
+    return options, target, aggregation
+
+
 class RealPoemQuestionGenerator:
     """Create typed questions solely from an existing ``FormRecord``.
 
@@ -447,26 +496,11 @@ class RealPoemQuestionGenerator:
             if alternatives is None:
                 continue
             alternative_sets[line.number] = alternatives
-            patterns = list(alternatives.pattern_weights)
-            options = tuple(
-                QuestionOption(
-                    f"pattern_{index}",
-                    pattern,
-                    "Target mass is the normalized analyzer alternative weight.",
-                )
-                for index, pattern in enumerate(patterns, 1)
-            )
-            target = {
-                f"pattern_{index}": alternatives.pattern_weights[pattern]
-                for index, pattern in enumerate(patterns, 1)
-            }
             key = f"line_{line.number}_stress"
-            options, target = _shuffled_options(
-                options,
-                target,
+            options, target, aggregation = _stress_option_distribution(
+                alternatives.pattern_weights,
                 poem_id=identifier,
                 question_key=key,
-                identifier_prefix="pattern",
             )
             evidence = alternatives.evidence_list()
             criteria = {
@@ -476,6 +510,11 @@ class RealPoemQuestionGenerator:
                 "alternatives": evidence,
                 "pattern_weights": dict(alternatives.pattern_weights),
                 "weighting": "raw analyzer weights normalized over retained alternatives",
+                **(
+                    {"option_aggregation": aggregation}
+                    if aggregation is not None
+                    else {}
+                ),
             }
             triples.append(
                 QuestionTriple(
@@ -493,6 +532,7 @@ class RealPoemQuestionGenerator:
                         line=line.number,
                         label_status=line.label_status.get("meter"),
                         alternatives=alternatives.evidence_list(),
+                        option_aggregation=aggregation,
                     ),
                 )
             )
@@ -580,49 +620,22 @@ def _calibration_rank(poem_id: str) -> tuple[str, str]:
     return digest, poem_id
 
 
-def split_real_poems(
-    triples: Iterable[QuestionTriple],
-    *,
-    holdout_forms: Iterable[str] = (),
-    holdout_operator_combinations: Iterable[Iterable[str]] = (),
-    calibration_fraction: float = 0.2,
-) -> tuple[
-    list[QuestionTriple],
-    list[QuestionTriple],
-    list[QuestionTriple],
-    dict[str, Any],
-]:
-    """Split whole poems into train, calibration, and held-out test partitions.
-
-    Structural-form and operator-combination holdouts determine only the test
-    partition. Calibration poems are selected by stable SHA-256 rank from all
-    remaining poems; training receives the rest. Operator combinations use
-    subset matching, so a held-out combination also matches its supersets.
-    """
-
-    values = list(triples)
-    if not values:
-        raise ValueError("Cannot split an empty question collection")
-    if not 0 < calibration_fraction < 1:
-        raise ValueError("calibration_fraction must be between zero and one")
-
-    forms = set(holdout_forms)
-    combinations = {
-        frozenset((combo,) if isinstance(combo, str) else combo)
-        for combo in holdout_operator_combinations
-    }
-    if any(not combo for combo in combinations):
-        raise ValueError("Operator holdout combinations cannot be empty")
+def _collect_real_poem_metadata(
+    sources: Iterable[dict[str, Any]],
+) -> tuple[dict[str, dict[str, Any]], int]:
+    """Collect only whole-poem signatures and question counts from sources."""
 
     poems: dict[str, dict[str, Any]] = {}
-    for triple in values:
-        poem_id = str(triple.source.get("poem_id", ""))
+    total_count = 0
+    for source in sources:
+        total_count += 1
+        poem_id = str(source.get("poem_id", ""))
         if not poem_id:
             raise ValueError("Every triple requires a nonempty source poem_id")
-        form = triple.source.get("structural_form")
+        form = source.get("structural_form")
         if not isinstance(form, str) or not form:
             raise ValueError("Every triple requires a source structural_form")
-        raw_operators = triple.source.get("operators")
+        raw_operators = source.get("operators")
         if not isinstance(raw_operators, (list, tuple, set, frozenset)):
             raise ValueError("Every triple requires a source operators collection")
         operators = frozenset(str(operator) for operator in raw_operators)
@@ -630,7 +643,32 @@ def split_real_poems(
         if poem_id in poems and poems[poem_id]["signature"] != signature:
             raise ValueError(f"Inconsistent form/operator metadata for poem {poem_id}")
         if poem_id not in poems:
-            poems[poem_id] = {"signature": signature}
+            poems[poem_id] = {"signature": signature, "question_count": 0}
+        poems[poem_id]["question_count"] += 1
+    if not total_count:
+        raise ValueError("Cannot split an empty question collection")
+    return poems, total_count
+
+
+def _split_real_poem_metadata(
+    poems: dict[str, dict[str, Any]],
+    total_count: int,
+    *,
+    holdout_forms: Iterable[str] = (),
+    holdout_operator_combinations: Iterable[Iterable[str]] = (),
+    calibration_fraction: float = 0.2,
+) -> tuple[dict[str, set[str]], dict[str, Any]]:
+    """Assign collected poem metadata without retaining any question triples."""
+
+    if not 0 < calibration_fraction < 1:
+        raise ValueError("calibration_fraction must be between zero and one")
+    forms = set(holdout_forms)
+    combinations = {
+        frozenset((combo,) if isinstance(combo, str) else combo)
+        for combo in holdout_operator_combinations
+    }
+    if any(not combo for combo in combinations):
+        raise ValueError("Operator holdout combinations cannot be empty")
 
     form_holdouts = {
         poem_id
@@ -658,20 +696,11 @@ def split_real_poems(
     ranked = sorted(remaining, key=_calibration_rank)
     calibration_ids = set(ranked[:calibration_count])
     train_ids = set(remaining) - calibration_ids
-
-    train = [
-        triple for triple in values if str(triple.source["poem_id"]) in train_ids
-    ]
-    calibration = [
-        triple
-        for triple in values
-        if str(triple.source["poem_id"]) in calibration_ids
-    ]
-    test = [
-        triple for triple in values if str(triple.source["poem_id"]) in test_ids
-    ]
-    if not train or not calibration or not test:
-        raise ValueError("Train, calibration, and test partitions must be nonempty")
+    assignments = {
+        "train": train_ids,
+        "calibration": calibration_ids,
+        "test": test_ids,
+    }
 
     def partition_ids(subset: set[str]) -> list[str]:
         return sorted(subset)
@@ -686,17 +715,17 @@ def split_real_poems(
             )
         )
 
+    def question_count(subset: set[str]) -> int:
+        return sum(poems[poem_id]["question_count"] for poem_id in subset)
+
+    counts = {name: question_count(identifiers) for name, identifiers in assignments.items()}
     metadata = {
         "strategy": "whole_poem_structural_and_operator_holdouts",
-        "total_count": len(values),
-        "train_count": len(train),
-        "calibration_count": len(calibration),
-        "test_count": len(test),
-        "counts": {
-            "train": len(train),
-            "calibration": len(calibration),
-            "test": len(test),
-        },
+        "total_count": total_count,
+        "train_count": counts["train"],
+        "calibration_count": counts["calibration"],
+        "test_count": counts["test"],
+        "counts": counts,
         "poem_counts": {
             "total": len(poems),
             "train": len(train_ids),
@@ -725,7 +754,51 @@ def split_real_poems(
             "selected_poem_count": calibration_count,
         },
     }
-    return train, calibration, test, metadata
+    return assignments, metadata
+
+
+def split_real_poems(
+    triples: Iterable[QuestionTriple],
+    *,
+    holdout_forms: Iterable[str] = (),
+    holdout_operator_combinations: Iterable[Iterable[str]] = (),
+    calibration_fraction: float = 0.2,
+) -> tuple[
+    list[QuestionTriple],
+    list[QuestionTriple],
+    list[QuestionTriple],
+    dict[str, Any],
+]:
+    """Split whole poems into train, calibration, and held-out test partitions.
+
+    Structural-form and operator-combination holdouts determine only the test
+    partition. Calibration poems are selected by stable SHA-256 rank from all
+    remaining poems; training receives the rest. Operator combinations use
+    subset matching, so a held-out combination also matches its supersets.
+    """
+
+    values = list(triples)
+    poems, total_count = _collect_real_poem_metadata(
+        triple.source for triple in values
+    )
+    assignments, metadata = _split_real_poem_metadata(
+        poems,
+        total_count,
+        holdout_forms=holdout_forms,
+        holdout_operator_combinations=holdout_operator_combinations,
+        calibration_fraction=calibration_fraction,
+    )
+    partitions = tuple(
+        [
+            triple
+            for triple in values
+            if str(triple.source["poem_id"]) in assignments[name]
+        ]
+        for name in ("train", "calibration", "test")
+    )
+    if not all(partitions):
+        raise ValueError("Train, calibration, and test partitions must be nonempty")
+    return (*partitions, metadata)
 
 
 def write_question_jsonl(

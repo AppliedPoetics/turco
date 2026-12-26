@@ -11,6 +11,22 @@ from torch import nn
 from form_model.baselines import _metrics
 
 
+def cat_option_batches(tensors: Iterable[torch.Tensor]) -> torch.Tensor:
+    """Concatenate batch tensors while zero-padding their option dimension."""
+    values = list(tensors)
+    if not values:
+        raise ValueError("Cannot concatenate empty prediction batches")
+    max_options = max(value.size(1) for value in values)
+    padded = []
+    for value in values:
+        missing = max_options - value.size(1)
+        if missing:
+            padding = value.new_zeros((value.size(0), missing))
+            value = torch.cat((value, padding), dim=1)
+        padded.append(value)
+    return torch.cat(padded, dim=0)
+
+
 class OptionDebertaClassifier(nn.Module):
     def __init__(self, backbone_model: Any):
         super().__init__()

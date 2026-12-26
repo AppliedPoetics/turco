@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import json
 import random
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
 import torch
 from torch.nn.utils import clip_grad_norm_
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, IterableDataset, get_worker_info
 
 from form_model.artifacts import RunArtifacts
 from form_model.baselines import (
@@ -23,11 +25,43 @@ from form_model.m3_data import OptionMarkerCollator, split_by_forms, split_by_op
 from form_model.m3_model import (
     OptionDebertaClassifier,
     apply_temperature,
+    cat_option_batches,
     evaluate_logits,
     fit_temperature,
     loss_fn,
 )
 from form_model.questions import QuestionTriple
+
+
+class _ReIterableDatasetAdapter(IterableDataset):
+    """Adapt a non-Sequence re-iterable without eagerly materializing it."""
+
+    def __init__(self, source: Iterable[QuestionTriple]):
+        super().__init__()
+        self.source = source
+
+    def __len__(self) -> int:
+        return len(self.source)  # type: ignore[arg-type]
+
+    def __iter__(self):
+        worker = get_worker_info()
+        values = iter(self.source)
+        if worker is not None:
+            values = islice(values, worker.id, None, worker.num_workers)
+        yield from values
+
+    def set_epoch(self, epoch: int) -> None:
+        set_epoch = getattr(self.source, "set_epoch", None)
+        if set_epoch is not None:
+            set_epoch(epoch)
+
+
+def _dataloader_dataset(
+    triples: Iterable[QuestionTriple],
+) -> Iterable[QuestionTriple]:
+    if isinstance(triples, (Sequence, IterableDataset)):
+        return triples
+    return _ReIterableDatasetAdapter(triples)
 
 
 @dataclass(slots=True)
@@ -131,12 +165,14 @@ class M3Trainer:
         except Exception:
             return False
 
-    def _loader(self, triples: list[QuestionTriple]) -> DataLoader:
+    def _loader(self, triples: Iterable[QuestionTriple]) -> DataLoader:
         generator = torch.Generator().manual_seed(self.config.seed)
+        # RandomSampler requires a Sequence and would index/materialize streams.
+        shuffle = isinstance(triples, Sequence)
         return DataLoader(
-            triples,
+            _dataloader_dataset(triples),
             batch_size=self.config.batch_size,
-            shuffle=True,
+            shuffle=shuffle,
             generator=generator,
             num_workers=self.config.num_workers,
             pin_memory=self.device.type == "cuda",
@@ -149,31 +185,35 @@ class M3Trainer:
         return {key: value.to(self.device) for key, value in batch.items()}
 
     def _predict(
-        self, triples: list[QuestionTriple]
+        self, triples: Iterable[QuestionTriple]
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, list[str]]:
         self.model.eval()
         logits, targets, masks, types = [], [], [], []
+
+        def collate(batch):
+            values = self.collator(batch, max_length=self.config.max_length)
+            return values, [triple.question.type for triple in batch]
+
         loader = DataLoader(
-            triples,
+            _dataloader_dataset(triples),
             batch_size=self.config.batch_size,
             shuffle=False,
             num_workers=self.config.num_workers,
-            collate_fn=lambda batch: self.collator(
-                batch, max_length=self.config.max_length
-            ),
+            collate_fn=collate,
         )
         with torch.inference_mode():
-            for batch in loader:
+            for batch, batch_types in loader:
+                types.extend(batch_types)
                 batch = self._move(batch)
                 logits.append(self.model(batch).cpu())
                 targets.append(batch["target"].cpu())
                 masks.append(batch["target_mask"].cpu())
         if not types:
-            types = [triple.question.type for triple in triples]
+            raise ValueError("Cannot predict an empty question set")
         return (
-            torch.cat(logits),
-            torch.cat(targets),
-            torch.cat(masks),
+            cat_option_batches(logits),
+            cat_option_batches(targets),
+            cat_option_batches(masks),
             types,
         )
 
@@ -184,9 +224,9 @@ class M3Trainer:
 
     def train(
         self,
-        triples: list[QuestionTriple],
+        triples: Iterable[QuestionTriple],
         *,
-        calibration_triples: list[QuestionTriple] | None = None,
+        calibration_triples: Iterable[QuestionTriple] | None = None,
         split_metadata: dict[str, Any] | None = None,
         operator_metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
@@ -208,9 +248,10 @@ class M3Trainer:
                 config.holdout_operator_combinations,
             )
         else:
-            train_form = list(triples)
-            validation_form = list(calibration_triples)
-            if not train_form or not validation_form:
+            # Explicit M4 streams already represent their complete partitions.
+            train_form = triples
+            validation_form = calibration_triples
+            if len(train_form) == 0 or len(validation_form) == 0:
                 raise ValueError(
                     "Explicit training and calibration sets must be nonempty"
                 )
@@ -250,9 +291,12 @@ class M3Trainer:
         best_step = 0
         step = 0
         done = False
-        for _ in range(config.epochs):
+        for epoch in range(config.epochs):
             if done:
                 break
+            set_epoch = getattr(loader.dataset, "set_epoch", None)
+            if set_epoch is not None:
+                set_epoch(epoch)
             self.model.train()
             for batch in loader:
                 batch = self._move(batch)
@@ -354,6 +398,6 @@ class M3Trainer:
 
 
 def run_m3_training(
-    config: TrainingConfig, triples: list[QuestionTriple]
+    config: TrainingConfig, triples: Iterable[QuestionTriple]
 ) -> dict[str, Any]:
     return M3Trainer(config).train(triples)

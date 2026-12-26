@@ -5,7 +5,8 @@
     "Copy this file and add one entry under entries, keyed by the exact PoeTree poem id or source.id.",
     "No poem is accepted without a matching entry. Review the underlying poem and Gutenberg ebook before setting status to cleared.",
     "Replace every template value with reviewed information. The URL must be the canonical HTTPS Gutenberg ebook URL ending in the exact numeric gutenberg_ebook_id.",
-    "rights_statement must exactly match required_gutenberg_rights_statement in poetree-en.json; jurisdictions must match its intended_jurisdictions."
+    "rights_statement must exactly match required_gutenberg_rights_statement in poetree-en.json; jurisdictions must match its intended_jurisdictions.",
+    "For a 2027 US release, us_pre_1932_publication may instead use a verified publication_year of 1931 or earlier; both Gutenberg fields may then be null. Unknown years may use us_pre_1932_scholarly_attestation without inferring a date. Other records may use us_scholarly_attestation to record direct expert US rights clearance."
   ],
   "entry_template": {
     "status": "cleared",

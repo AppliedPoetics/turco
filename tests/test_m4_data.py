@@ -506,3 +506,23 @@ def test_question_jsonl_round_trip(tmp_path):
         }
         assert recovered_by_text == original_by_text
         assert recovered.target == original.target
+
+
+def test_many_stress_alternatives_are_aggregated_without_losing_evidence():
+    record = fixture_record()
+    record.lines[0].alternatives = [
+        parse(f"pattern-{index}", 1.0, float(index)) for index in range(32)
+    ]
+    triples = RealPoemQuestionGenerator().generate(record, "many-alternatives")
+    stress = next(triple for triple in triples if triple.question.key == "line_1_stress")
+    assert len(stress.question.options) == 16
+    assert len(stress.question.criteria["alternatives"]) == 32
+    assert len(stress.source["alternatives"]) == 32
+    other = next(
+        option for option in stress.question.options if option.text == "Other stress patterns"
+    )
+    assert stress.target[other.identifier] == pytest.approx(17 / 32)
+    assert sum(stress.target.values()) == pytest.approx(1.0)
+    aggregation = stress.question.criteria["option_aggregation"]
+    assert aggregation["aggregated_alternative_count"] == 17
+    assert aggregation["full_evidence_preserved"] is True

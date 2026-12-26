@@ -35,7 +35,7 @@ def archived_poem():
             "dataset_version": "1.0.0",
             "dataset_doi": DATASET_DOI,
             "archive_url": ARCHIVE_URL,
-            "archive_md5": "66d12f53340624a203e81187ad865fdf",
+            "archive_md5": "19912a9e048744f6eea150a15d829c2f",
             "archive_member": "en/poem-1.json",
         },
     }

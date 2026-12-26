@@ -2,8 +2,9 @@ import json
 
 import pytest
 
-from form_model.m4 import M4Config, _load_and_validate, _rights_review
+from form_model.m4 import M4Config, _load_and_validate, _rights_review, _training_partitions
 from form_model.m4_data import write_question_jsonl
+from form_model.m4_stream import partition_question_jsonl
 from form_model.questions import Question, QuestionOption, QuestionTriple
 
 
@@ -29,7 +30,7 @@ def real_triple(poem_id="en/1"):
             "provenance": {
                 "dataset": "PoeTree",
                 "dataset_version": "1.0.0",
-                "archive_md5": "66d12f53340624a203e81187ad865fdf",
+                "archive_md5": "19912a9e048744f6eea150a15d829c2f",
                 "license": "CC BY-SA 4.0",
                 "rights_review": {
                     "status": "cleared",
@@ -55,6 +56,53 @@ def test_m4_requires_complete_rights_provenance():
     value["source"]["provenance"]["license"] = "CC BY-NC-SA 4.0"
     with pytest.raises(ValueError, match="license"):
         _rights_review(QuestionTriple.from_dict(value))
+
+
+def test_m4_accepts_verified_pre1900_clearance_without_ebook():
+    value = real_triple().to_dict()
+    rights = value["source"]["provenance"]["rights_review"]
+    rights.update(
+        gutenberg_ebook_id=None,
+        gutenberg_url=None,
+        clearance_basis="us_pre_1900_publication",
+        publication_year=1899,
+    )
+    value["source"]["provenance"]["source_book"] = {"year_published": 1899}
+    assert _rights_review(QuestionTriple.from_dict(value))["publication_year"] == 1899
+
+    value["source"]["provenance"]["source_book"]["year_published"] = 1900
+    with pytest.raises(ValueError, match="does not match"):
+        _rights_review(QuestionTriple.from_dict(value))
+
+
+def test_m4_accepts_1931_clearance_for_2027_release():
+    value = real_triple().to_dict()
+    rights = value["source"]["provenance"]["rights_review"]
+    rights.update(
+        gutenberg_ebook_id=None,
+        gutenberg_url=None,
+        clearance_basis="us_pre_1932_publication",
+        publication_year=1931,
+    )
+    value["source"]["provenance"]["source_book"] = {"year_published": 1931}
+    assert _rights_review(QuestionTriple.from_dict(value))["clearance_basis"] == (
+        "us_pre_1932_publication"
+    )
+
+
+def test_m4_accepts_direct_scholarly_clearance_without_ebook():
+    value = real_triple().to_dict()
+    rights = value["source"]["provenance"]["rights_review"]
+    rights.update(
+        gutenberg_ebook_id=None,
+        gutenberg_url=None,
+        clearance_basis="us_scholarly_attestation",
+        publication_year=1932,
+    )
+    value["source"]["provenance"]["source_book"] = {"year_published": 1932}
+    assert _rights_review(QuestionTriple.from_dict(value))["reviewer"] == (
+        "rights-reviewer"
+    )
 
 
 def test_m4_config_builds_checkpoint_initialization(tmp_path):
@@ -98,3 +146,32 @@ def test_m4_cli_returns_summary(monkeypatch, capsys):
     monkeypatch.setattr("form_model.m4.run_m4_config", lambda _: expected)
     assert main(["m4-train", "configs/m4-real.json"]) == 0
     assert json.loads(capsys.readouterr().out) == expected
+
+
+def test_partitioned_bundle_streams_with_rights_validation(tmp_path):
+    triples = []
+    for poem_id, form in (("en/1", "train"), ("en/2", "calibration"), ("en/3", "holdout")):
+        value = real_triple(poem_id).to_dict()
+        value["source"]["structural_form"] = form
+        triples.append(QuestionTriple.from_dict(value))
+    source = tmp_path / "questions.jsonl"
+    write_question_jsonl(source, triples)
+    partition_question_jsonl(
+        source,
+        tmp_path / "bundle",
+        holdout_forms=["holdout"],
+        shard_count=2,
+    )
+    config = M4Config(
+        questions_path=str(tmp_path / "bundle"),
+        initial_checkpoint="unused",
+    )
+    train, calibration, test, metadata = _training_partitions(config)
+    assert len(train) == len(calibration) == len(test) == 1
+    assert metadata["poem_counts"] == {
+        "total": 3,
+        "train": 1,
+        "calibration": 1,
+        "test": 1,
+    }
+    assert next(iter(train)).source["poem_id"] in {"en/1", "en/2"}

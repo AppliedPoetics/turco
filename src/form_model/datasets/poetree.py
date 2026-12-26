@@ -22,8 +22,18 @@ DATASET_NAME = "PoeTree.en"
 DATASET_VERSION = "1.0.0"
 DATASET_DOI = "10.5281/zenodo.17414036"
 ARCHIVE_URL = "https://zenodo.org/records/17414036/files/en.zip?download=1"
-ARCHIVE_MD5 = "66d12f53340624a203e81187ad865fdf"
+ARCHIVE_MD5 = "19912a9e048744f6eea150a15d829c2f"
 SOURCE_CORPUS = "gutenberg"
+PUBLICATION_CLEARANCE_MAX_YEARS = {
+    "us_pre_1900_publication": 1899,
+    "us_pre_1932_publication": 1931,
+    "us_pre_1932_scholarly_attestation": 1931,
+}
+PUBLICATION_YEAR_ATTESTATION_BASES = {"us_pre_1932_scholarly_attestation"}
+SCHOLARLY_CLEARANCE_BASES = {
+    "us_pre_1932_scholarly_attestation",
+    "us_scholarly_attestation",
+}
 LICENSE_NAME = "CC BY-SA 4.0"
 LICENSE_URL = "https://creativecommons.org/licenses/by-sa/4.0/"
 ACCEPTED_SCHEMA = "poetree-en-accepted-v1"
@@ -89,12 +99,14 @@ class RightsReview:
     jurisdictions: tuple[str, ...]
     reviewer: str
     reviewed_at: str
-    gutenberg_ebook_id: int
-    gutenberg_url: str
+    gutenberg_ebook_id: int | None
+    gutenberg_url: str | None
     rights_statement: str
+    clearance_basis: str | None = None
+    publication_year: int | None = None
 
     def as_dict(self) -> dict[str, Any]:
-        return {
+        result = {
             "status": "cleared",
             "review_key": self.review_key,
             "jurisdictions": list(self.jurisdictions),
@@ -104,6 +116,11 @@ class RightsReview:
             "gutenberg_url": self.gutenberg_url,
             "rights_statement": self.rights_statement,
         }
+        if self.clearance_basis is not None:
+            result["clearance_basis"] = self.clearance_basis
+        if self.publication_year is not None:
+            result["publication_year"] = self.publication_year
+        return result
 
 
 def _read_json(value: str | Path | Mapping[str, Any], *, label: str) -> Mapping[str, Any]:
@@ -438,11 +455,36 @@ def _validate_rights(
         raise _RecordRejected("rights_invalid") from exc
 
     ebook_id = entry.get("gutenberg_ebook_id", entry.get("gutenberg_id"))
-    if isinstance(ebook_id, bool) or not isinstance(ebook_id, int) or ebook_id <= 0:
+    basis = entry.get("clearance_basis")
+    publication_year = entry.get("publication_year")
+    maximum_year = PUBLICATION_CLEARANCE_MAX_YEARS.get(basis)
+    if (
+        basis is not None
+        and maximum_year is None
+        and basis not in SCHOLARLY_CLEARANCE_BASES
+    ):
         raise _RecordRejected("rights_invalid")
-    expected_url = f"{_GUTENBERG_URL_PREFIX}{ebook_id}"
-    if entry.get("gutenberg_url") != expected_url:
-        raise _RecordRejected("rights_mismatch")
+    if maximum_year is not None:
+        attested_unknown = (
+            publication_year is None and basis in PUBLICATION_YEAR_ATTESTATION_BASES
+        )
+        if not attested_unknown and (
+            type(publication_year) is not int or publication_year > maximum_year
+        ):
+            raise _RecordRejected("rights_invalid")
+
+    expected_url = None
+    if ebook_id is None and (
+        maximum_year is not None or basis in SCHOLARLY_CLEARANCE_BASES
+    ):
+        if entry.get("gutenberg_url") is not None:
+            raise _RecordRejected("rights_mismatch")
+    else:
+        if isinstance(ebook_id, bool) or not isinstance(ebook_id, int) or ebook_id <= 0:
+            raise _RecordRejected("rights_invalid")
+        expected_url = f"{_GUTENBERG_URL_PREFIX}{ebook_id}"
+        if entry.get("gutenberg_url") != expected_url:
+            raise _RecordRejected("rights_mismatch")
 
     statement = entry.get("rights_statement")
     if not isinstance(statement, str) or not statement.strip():
@@ -458,7 +500,18 @@ def _validate_rights(
         gutenberg_ebook_id=ebook_id,
         gutenberg_url=expected_url,
         rights_statement=statement,
+        clearance_basis=basis,
+        publication_year=publication_year,
     )
+
+
+def _validate_publication_basis(
+    source: Mapping[str, Any], review: RightsReview
+) -> None:
+    if review.clearance_basis in PUBLICATION_CLEARANCE_MAX_YEARS and source.get(
+        "year_published"
+    ) != review.publication_year:
+        raise _RecordRejected("rights_mismatch")
 
 
 def _default_language_detector(text: str) -> Any:
@@ -654,6 +707,7 @@ def ingest_poetree_archive(
                 )
                 review_key, rights_entry = _rights_entry(reviews, identifier, source_id)
                 review = _validate_rights(review_key, rights_entry, cfg)
+                _validate_publication_basis(source, review)
                 probability = english_language_probability(
                     text,
                     threshold=cfg.language_threshold,
@@ -808,6 +862,7 @@ def iter_accepted_poems(path: str | Path) -> Iterator[dict[str, Any]]:
                 if not isinstance(review_key, str) or not isinstance(rights_info, dict):
                     raise AcceptedPoemError("Accepted-poem rights review is missing")
                 review = _validate_rights(review_key, rights_info, None)
+                _validate_publication_basis(source, review)
                 if rights_info != review.as_dict():
                     raise AcceptedPoemError("Accepted-poem rights review is not normalized")
                 if poem.get("modification_notice") != MODIFICATION_NOTICE:
@@ -862,6 +917,9 @@ __all__ = [
     "LICENSE_NAME",
     "LICENSE_URL",
     "MODIFICATION_NOTICE",
+    "PUBLICATION_CLEARANCE_MAX_YEARS",
+    "PUBLICATION_YEAR_ATTESTATION_BASES",
+    "SCHOLARLY_CLEARANCE_BASES",
     "AcceptedPoemError",
     "ArchiveChecksumError",
     "ArchiveMemberCountError",

@@ -4,8 +4,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from form_model.m2 import _review_status
+from form_model.questions import QuestionTriple
 from form_model.review_app import create_app
-from form_model.reviews import ReviewStore
+from form_model.reviews import ReviewStore, refresh_review_sample
 
 
 def payload(identifier="a"):
@@ -125,6 +126,46 @@ def test_app_queue_review_post_and_blind_mode(tmp_path):
     assert "Hidden for blind review" in hidden.text
     revealed = blind_client.get(f"/review/{blind_id}?reveal=1")
     assert "Analyzer evidence" in revealed.text
+
+
+def test_refresh_archives_verdict_and_carries_only_identical_records(tmp_path):
+    source = tmp_path / "review.jsonl"
+    decisions = tmp_path / "decisions.jsonl"
+    second_payload = payload("b")
+    second_payload["source"]["seed"] = 1
+    write_source(source, [payload("a"), second_payload])
+    store = ReviewStore(source, decisions)
+    first, second = store.records
+    store.decide(first.identifier, reviewer="Doug", status="agree")
+    store.decide(
+        second.identifier,
+        reviewer="Doug",
+        status="disagree",
+        notes="Original review verdict.",
+    )
+    changed = second_payload
+    changed["poem"] = "The mutated text replaces the original"
+    triples = [
+        QuestionTriple.from_dict(first.payload),
+        QuestionTriple.from_dict(changed),
+    ]
+    summary = refresh_review_sample(
+        source,
+        decisions,
+        tmp_path / "v1",
+        reason="Test refresh",
+        triples=triples,
+    )
+    assert summary["carried_agreements"] == 1
+    assert summary["pending_reviews"] == 1
+    assert (tmp_path / "archive-v0" / "decisions.jsonl").exists()
+    refreshed = ReviewStore(
+        tmp_path / "v1" / "review_sample.jsonl", tmp_path / "v1" / "decisions.jsonl"
+    )
+    statuses = {record.status for record in refreshed.records}
+    assert statuses == {"agree", "pending"}
+    assert store.get(first.identifier).status == "agree"
+    assert store.get(second.identifier).status == "disagree"
 
 
 def test_gate_resolves_decision_log(tmp_path):

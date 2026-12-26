@@ -23,3 +23,7 @@ provides filtering, evidence display, blind review, and decision history. It
 stores decisions in `m2/decisions.jsonl` without changing the source sample.
 `decisions.bak`, lock, and temporary files are ignored by Git. See
 `docs/m2.5.md` for SSH tunneling and the gate workflow.
+
+When analyzer changes affect question content, use `form-analyzer review refresh`
+to archive the old verdict and create a new bundle. Only identical approved
+records carry forward; changed records return to pending.

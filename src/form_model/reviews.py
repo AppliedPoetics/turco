@@ -15,6 +15,7 @@ from typing import Any
 from form_model import __version__
 from form_model.analyzer import FormAnalyzer
 from form_model.grammar import GENERATIVE_SPECS, evaluate_generative_form
+from form_model.questions import QuestionTriple
 
 REVIEW_STATUSES = {"agree", "disagree", "unclear", "pending"}
 
@@ -284,3 +285,133 @@ class ReviewStore:
             self._evidence_cache.pop(next(iter(self._evidence_cache)))
         self._evidence_cache[identifier] = evidence
         return evidence
+
+
+def refresh_review_sample(
+    review_path: str | Path,
+    decision_path: str | Path,
+    output_dir: str | Path,
+    *,
+    seeds: tuple[int, ...] = (0,),
+    reason: str,
+    archive_name: str = "archive-v0",
+    triples: list[Any] | None = None,
+) -> dict[str, Any]:
+    """Archive a reviewed bundle and refresh it without losing its verdict."""
+    from form_model import __version__
+    from form_model.m2 import _select_review_sample, generate_questions
+
+    review_path = Path(review_path)
+    decision_path = Path(decision_path)
+    output_dir = Path(output_dir)
+    if output_dir.exists():
+        raise FileExistsError(f"Refresh destination already exists: {output_dir}")
+    store = ReviewStore(review_path, decision_path)
+    archive = output_dir.parent / archive_name
+    if archive.exists():
+        raise FileExistsError(f"Review archive already exists: {archive}")
+    archive.mkdir(parents=True)
+    shutil.copy2(review_path, archive / "review_sample.jsonl")
+    if decision_path.exists():
+        shutil.copy2(decision_path, archive / "decisions.jsonl")
+
+    if triples is None:
+        triples = generate_questions(seeds=seeds)
+    selected = _select_review_sample(triples)
+    def review_key(payload: dict[str, Any]) -> tuple[Any, ...]:
+        source = payload.get("source", {})
+        mutation = source.get("mutation") or {}
+        return (
+            payload.get("question", {}).get("key"),
+            source.get("spec"),
+            source.get("seed"),
+            source.get("kind"),
+            mutation.get("constraint"),
+            mutation.get("line"),
+        )
+
+    old_by_key = {}
+    for record in store.records:
+        key = review_key(record.payload)
+        if key in old_by_key:
+            raise ValueError(f"Duplicate review identity in source: {key}")
+        old_by_key[key] = record
+    output_dir.mkdir(parents=True)
+    carried = 0
+    pending = 0
+    refreshed_payloads = []
+    refreshed_decisions = []
+    for triple in selected:
+        payload = triple.to_dict()
+        identifier = ReviewStore._identifier(payload)
+        old = old_by_key.get(review_key(payload))
+        previous = (
+            {
+                key: value
+                for key, value in QuestionTriple.from_dict(old.payload)
+                .to_dict()
+                .items()
+                if key != "review"
+            }
+            if old
+            else None
+        )
+        current = {key: value for key, value in payload.items() if key != "review"}
+        if old and old.status == "agree" and previous == current:
+            payload["review"] = {
+                "status": "agree",
+                "reviewer": old.reviewer,
+                "notes": old.notes,
+            }
+            carried += 1
+            decision = ReviewDecision(
+                record_id=identifier,
+                status="agree",
+                reviewer=old.reviewer or "unknown",
+                notes=f"Carried forward unchanged from {archive_name}. {reason}",
+                previous_status="agree",
+                timestamp=datetime.now(timezone.utc).isoformat(),
+                analyzer_version=__version__,
+                bundle=review_path.stem,
+            ).to_dict()
+            decision["carried_from"] = old.identifier
+            refreshed_decisions.append(decision)
+        else:
+            payload["review"] = {
+                "status": "pending",
+                "reviewer": None,
+                "notes": f"Requires review after bundle refresh: {reason}",
+            }
+            pending += 1
+        refreshed_payloads.append(payload)
+
+    refreshed_path = output_dir / "review_sample.jsonl"
+    refreshed_path.write_text(
+        "".join(
+            json.dumps(payload, ensure_ascii=False) + "\n"
+            for payload in refreshed_payloads
+        ),
+        encoding="utf-8",
+    )
+    (output_dir / "decisions.jsonl").write_text(
+        "".join(
+            json.dumps(decision, ensure_ascii=False) + "\n"
+            for decision in refreshed_decisions
+        ),
+        encoding="utf-8",
+    )
+    summary = {
+        "reason": reason,
+        "archive": str(archive),
+        "review_file": str(refreshed_path),
+        "decision_file": str(output_dir / "decisions.jsonl"),
+        "records": len(refreshed_payloads),
+        "carried_agreements": carried,
+        "pending_reviews": pending,
+        "analyzer_version": __version__,
+    }
+    (output_dir / "metadata.json").write_text(
+        json.dumps(summary, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    return summary

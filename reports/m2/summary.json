@@ -14,14 +14,21 @@
   "target_change_failures": [],
   "machine_gate_pass": true,
   "review": {
-    "status": "pending",
-    "approved": 0,
-    "disagreements": 0,
-    "pending": 12,
-    "records": 12
+    "status": "failed",
+    "approved": 11,
+    "disagreements": 1,
+    "unclear": 0,
+    "pending": 0,
+    "records": 12,
+    "counts": {
+      "disagree": 1,
+      "unclear": 0,
+      "pending": 0,
+      "agree": 11
+    }
   },
   "review_path": "data/reviews/m2/review_sample.jsonl",
-  "status": "machine_passed_review_pending",
+  "status": "review_failed",
   "gate_pass": false,
   "baselines": {
     "analyzer_self_consistency": {

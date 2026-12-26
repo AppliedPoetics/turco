@@ -32,6 +32,23 @@ def test_question_generation_types_targets_and_roundtrip():
         assert restored.to_dict() == triple.to_dict()
 
 
+def test_near_miss_questions_use_mutated_text_not_positive_text():
+    realizer = TemplatedRealizer()
+    analyzer = FormAnalyzer()
+    poem = realizer.realize(GENERATIVE_SPECS["rhymed_quatrain"], seed=0)
+    miss = realizer.mutate(poem, "rhyme")
+    assert miss.text != poem.text
+    triples = QuestionGenerator().generate(
+        poem,
+        analyzer.analyze(miss.text),
+        kind="near_miss",
+        mutation=miss.mutation,
+    )
+    assert triples
+    assert all(triple.poem_text == miss.text for triple in triples)
+    assert all(triple.poem_text != poem.text for triple in triples)
+
+
 def test_baseline_metrics_and_llm_response_validation():
     realizer = TemplatedRealizer()
     analyzer = FormAnalyzer()

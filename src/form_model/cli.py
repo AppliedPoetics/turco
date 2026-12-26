@@ -191,6 +191,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     review_serve.add_argument("--open-browser", action="store_true")
 
+    review_refresh = review_commands.add_parser("refresh")
+    review_refresh.add_argument("--review-file", default=str(DEFAULT_REVIEW_PATH))
+    review_refresh.add_argument("--decisions")
+    review_refresh.add_argument("--output-dir", default="data/reviews/m2-v1")
+    review_refresh.add_argument("--archive-name", default="archive-v0")
+    review_refresh.add_argument("--seeds", default="0")
+    review_refresh.add_argument("--reason", required=True)
+
     annotations = commands.add_parser(
         "evaluate-annotations",
         help="Evaluate a versioned future-annotation bundle",
@@ -262,6 +270,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
 
         if args.command == "review":
+            if args.review_command == "refresh":
+                from form_model.reviews import refresh_review_sample
+
+                summary = refresh_review_sample(
+                    args.review_file,
+                    args.decisions
+                    or Path(args.review_file).with_name("decisions.jsonl"),
+                    args.output_dir,
+                    seeds=tuple(int(value) for value in args.seeds.split(",")),
+                    reason=args.reason,
+                    archive_name=args.archive_name,
+                )
+                json.dump(summary, sys.stdout, indent=2, ensure_ascii=False)
+                sys.stdout.write("\n")
+                return 0
             if args.host not in {"127.0.0.1", "localhost", "::1"}:
                 raise ValueError(
                     "M2.5 is local-only; use an SSH tunnel instead of a remote host"

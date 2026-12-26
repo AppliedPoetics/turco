@@ -807,7 +807,7 @@ class FormAnalyzer:
         record = FormRecord(
             analyzer={
                 "name": "form-model",
-                "version": "0.5.1",
+                "version": "0.5.2",
                 "prosodic_version": version("prosodic"),
                 "rhyme_types": list(self.rhyme_types),
                 "include_repetition": self.include_repetition,

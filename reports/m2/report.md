@@ -3,8 +3,8 @@
 - Questions: 89
 - Intended near-miss target changes: 7/7
 - Machine gate: PASS
-- Human review: PENDING
-- Overall status: machine_passed_review_pending
+- Human review: FAILED
+- Overall status: review_failed
 
 | Baseline | Coverage | Accuracy | Brier | KL | ECE |
 | --- | ---: | ---: | ---: | ---: | ---: |

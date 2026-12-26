@@ -182,7 +182,7 @@ class QuestionGenerator:
             text = _rng(key, poem.seed, "paraphrase").choice(text_options)
             triples.append(
                 QuestionTriple(
-                    poem.text,
+                    record.text,
                     Question(key, "noul", text, options, criteria),
                     {target_id: 1.0},
                     source,
@@ -262,7 +262,7 @@ class QuestionGenerator:
             )
             triples.append(
                 QuestionTriple(
-                    poem.text,
+                    record.text,
                     Question(
                         "rhyme_scheme",
                         "choice",
@@ -311,7 +311,7 @@ class QuestionGenerator:
             )
             triples.append(
                 QuestionTriple(
-                    poem.text,
+                    record.text,
                     Question(
                         "meter_regularity",
                         "score",

@@ -116,8 +116,9 @@ hosts are rejected; use SSH tunneling for a droplet.
 ## Checkpoint status
 
 - **M1:** PASS — 9/9 positive instances and 21/21 intended near-miss detections.
-- **M2:** machine PASS — 89 questions and 7/7 intended target changes. Human
-  review remains pending, so M2 is not yet marked complete.
+- **M2:** machine PASS — 89 questions and 7/7 intended target changes. The
+  refreshed review bundle has 8 carried approvals and 4 pending near-misses,
+  so M2 is not yet marked complete.
 
 See `reports/m1/report.md` and `reports/m2/report.md`.
 

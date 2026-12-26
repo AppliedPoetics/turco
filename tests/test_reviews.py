@@ -80,6 +80,9 @@ def test_app_queue_review_post_and_blind_mode(tmp_path):
     response = client.get(f"/review/{record_id}")
     assert response.status_code == 200
     assert "A test line of verse" in response.text
+    assert 'id="reviewer-select"' in response.text
+    assert 'value="Doug" selected>Doug</option>' in response.text
+    assert "Other…" in response.text
 
     response = client.post(
         f"/review/{record_id}",
@@ -91,7 +94,6 @@ def test_app_queue_review_post_and_blind_mode(tmp_path):
     response = client.post(
         f"/review/{record_id}",
         data={
-            "reviewer": "poet",
             "status": "agree",
             "token": app.state.review_token,
         },
@@ -99,6 +101,21 @@ def test_app_queue_review_post_and_blind_mode(tmp_path):
     )
     assert response.status_code == 303
     assert store.get(record_id).status == "agree"
+    assert store.get(record_id).reviewer == "Doug"
+
+    second_id = store.records[1].identifier
+    response = client.post(
+        f"/review/{second_id}",
+        data={
+            "reviewer": "__other__",
+            "other_reviewer": "poet",
+            "status": "agree",
+            "token": app.state.review_token,
+        },
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    assert store.get(second_id).reviewer == "poet"
 
     blind_store = ReviewStore(source, tmp_path / "blind-decisions.jsonl")
     blind_app = create_app(blind_store, blind=True)

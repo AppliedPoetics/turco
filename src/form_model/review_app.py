@@ -96,10 +96,18 @@ def _evidence(evidence: dict[str, Any]) -> str:
     return "".join(rows)
 
 
-def create_app(store: ReviewStore, *, blind: bool = False) -> FastAPI:
+def create_app(
+    store: ReviewStore,
+    *,
+    blind: bool = False,
+    default_reviewer: str = "Doug",
+    reviewer_options: tuple[str, ...] | None = None,
+) -> FastAPI:
     app = FastAPI(title="M2.5 Local Reviewer", docs_url=None, redoc_url=None)
     app.state.review_token = secrets.token_urlsafe(24)
     app.state.blind = blind
+    app.state.default_reviewer = default_reviewer
+    app.state.reviewer_options = reviewer_options or (default_reviewer,)
 
     @app.get("/", response_class=HTMLResponse)
     def queue(request: Request) -> str:
@@ -220,6 +228,15 @@ def create_app(store: ReviewStore, *, blind: bool = False) -> FastAPI:
         def selected(status):
             return " selected" if record.status == status and show_evidence else ""
 
+        current_reviewer = record.reviewer or app.state.default_reviewer
+        reviewer_names = list(app.state.reviewer_options)
+        other_reviewer = current_reviewer not in reviewer_names
+        reviewer_choices = "".join(
+            f'<option value="{_e(name)}"{" selected" if name == current_reviewer else ""}>{_e(name)}</option>'
+            for name in reviewer_names
+        )
+        reviewer_choices += f'<option value="__other__"{" selected" if other_reviewer else ""}>Other…</option>'
+
         body = f"""
 <p><a href="/">← Queue</a></p><h1>{record.identifier}</h1>
 <p>{_e(record.spec)} · {_e(record.question_type)} · {_status_badge(record.status if show_evidence else "pending")}</p>
@@ -232,7 +249,15 @@ def create_app(store: ReviewStore, *, blind: bool = False) -> FastAPI:
 <section class="panel" style="margin-top:18px"><h2>Your decision</h2>
 <form method="post" action="/review/{identifier}{next_query}">
 <input type="hidden" name="token" value="{app.state.review_token}">{next_input}
-<label>Reviewer<input name="reviewer" required maxlength="80" value="{_e(record.reviewer or "")}"></label>
+<label>Reviewer<select id="reviewer-select" name="reviewer">{reviewer_choices}</select></label>
+<label id="other-reviewer-label">Other name<input id="other-reviewer" name="other_reviewer" maxlength="80" value="{_e(current_reviewer if other_reviewer else "")}" placeholder="Reviewer name"></label>
+<script>
+const reviewerSelect = document.getElementById('reviewer-select');
+const otherLabel = document.getElementById('other-reviewer-label');
+function toggleOtherReviewer() {{ otherLabel.style.display = reviewerSelect.value === '__other__' ? 'block' : 'none'; }}
+reviewerSelect.addEventListener('change', toggleOtherReviewer);
+toggleOtherReviewer();
+</script>
 <label>Status<select name="status"><option value="agree"{selected("agree")}>Agree</option><option value="disagree"{selected("disagree")}>Disagree</option><option value="unclear"{selected("unclear")}>Unclear</option><option value="pending"{selected("pending")}>Pending</option></select></label>
 <label>Notes (required for disagree/unclear)<textarea name="notes" maxlength="4000">{_e(record.notes if show_evidence else "")}</textarea></label>
 <p><button type="submit">{next_text}</button></p></form></section>
@@ -248,9 +273,14 @@ def create_app(store: ReviewStore, *, blind: bool = False) -> FastAPI:
         if form.get("token") != app.state.review_token:
             return HTMLResponse("Invalid review token", status_code=403)
         try:
+            reviewer_name = str(form.get("reviewer", ""))
+            if reviewer_name == "__other__":
+                reviewer_name = str(form.get("other_reviewer", ""))
+            if not reviewer_name:
+                reviewer_name = app.state.default_reviewer
             store.decide(
                 identifier,
-                reviewer=str(form.get("reviewer", "")),
+                reviewer=reviewer_name,
                 status=str(form.get("status", "")),
                 notes=str(form.get("notes", "")),
             )

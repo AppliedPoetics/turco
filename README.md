@@ -102,8 +102,10 @@ annotations. See [the reviewer guide](docs/m2.5.md).
 ```
 
 The queue includes filters and progress tracking. Record pages show the poem,
-question, target distribution, constraint evidence, and decision history. Use
-`--blind` to hide analyzer answers until reviewers form an initial judgment.
+question, target distribution, constraint evidence, and decision history. The
+reviewer dropdown defaults to **Doug**, with **Other…** for alternate names;
+customize it with `--reviewer` or `--reviewer-options`. Use `--blind` to hide
+analyzer answers until reviewers form an initial judgment.
 
 Source annotations are never rewritten. Decisions are appended to
 `data/reviews/m2/decisions.jsonl` with locking, atomic writes, backups, reviewer

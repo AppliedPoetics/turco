@@ -56,7 +56,7 @@ def _base_summary(dataset: str, source: str, analyzer: FormAnalyzer) -> dict[str
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "analyzer": {
             "name": "form-model",
-            "version": "0.5.0",
+            "version": "0.5.1",
             "prosodic_version": version("prosodic"),
             "rhyme_types": list(analyzer.rhyme_types),
             "include_repetition": getattr(analyzer, "include_repetition", True),

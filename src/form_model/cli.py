@@ -184,6 +184,11 @@ def build_parser() -> argparse.ArgumentParser:
     review_serve.add_argument("--review-file", default=str(DEFAULT_REVIEW_PATH))
     review_serve.add_argument("--decisions")
     review_serve.add_argument("--blind", action="store_true")
+    review_serve.add_argument("--reviewer", default="Doug")
+    review_serve.add_argument(
+        "--reviewer-options",
+        help="Comma-separated reviewer dropdown names (default: Doug)",
+    )
     review_serve.add_argument("--open-browser", action="store_true")
 
     annotations = commands.add_parser(
@@ -272,7 +277,21 @@ def main(argv: Sequence[str] | None = None) -> int:
                 else Path(args.review_file).with_name("decisions.jsonl")
             )
             store = ReviewStore(Path(args.review_file), decision_path)
-            app = create_app(store, blind=args.blind)
+            reviewer_options = (
+                tuple(
+                    name.strip()
+                    for name in args.reviewer_options.split(",")
+                    if name.strip()
+                )
+                if args.reviewer_options
+                else None
+            )
+            app = create_app(
+                store,
+                blind=args.blind,
+                default_reviewer=args.reviewer,
+                reviewer_options=reviewer_options,
+            )
             url = f"http://{args.host}:{args.port}"
             print(f"M2.5 reviewer: {url}", flush=True)
             if args.open_browser:

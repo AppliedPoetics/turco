@@ -12,6 +12,7 @@ from form_model import __version__
 from form_model.analyzer import FormAnalyzer
 from form_model.annotations import AnnotationBundle, evaluate_annotation_bundle
 from form_model.evaluation import evaluate_chicago, evaluate_haider
+from form_model.m2 import DEFAULT_REVIEW_PATH
 
 
 def _rhyme_types(value: str | None) -> tuple[str, ...]:
@@ -160,6 +161,20 @@ def build_parser() -> argparse.ArgumentParser:
     m1_gate.add_argument("--output-dir", default="reports/m1")
     m1_gate.add_argument("--seeds", default="0,1,2")
 
+    m2_generate = commands.add_parser(
+        "m2-generate", help="Generate typed questions for one realized form"
+    )
+    m2_generate.add_argument("form", help="Built-in form name")
+    m2_generate.add_argument("--seed", type=int, default=0)
+    m2_generate.add_argument("--near-misses", action="store_true")
+    m2_generate.add_argument("--output", "-o", default="-")
+
+    m2_gate = commands.add_parser("m2-gate", help="Run the M2 question/baseline gate")
+    m2_gate.add_argument("--output-dir", default="reports/m2")
+    m2_gate.add_argument("--seeds", default="0")
+    m2_gate.add_argument("--review-path", default=str(DEFAULT_REVIEW_PATH))
+    m2_gate.add_argument("--llm", action="store_true")
+
     annotations = commands.add_parser(
         "evaluate-annotations",
         help="Evaluate a versioned future-annotation bundle",
@@ -246,7 +261,31 @@ def main(argv: Sequence[str] | None = None) -> int:
                 Path(args.output).write_text(serialized, encoding="utf-8")
             return 0
 
-        if args.command == "m1-gate":
+        if args.command == "m2-generate":
+            from form_model.m2 import write_questions
+
+            payload = write_questions(
+                args.form,
+                seed=args.seed,
+                include_near_misses=args.near_misses,
+            )
+            serialized = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+            if args.output == "-":
+                sys.stdout.write(serialized)
+            else:
+                Path(args.output).write_text(serialized, encoding="utf-8")
+            return 0
+
+        if args.command == "m2-gate":
+            from form_model.m2 import run_m2_gate
+
+            summary = run_m2_gate(
+                seeds=tuple(int(value) for value in args.seeds.split(",")),
+                output_dir=args.output_dir,
+                review_path=args.review_path,
+                use_llm=args.llm,
+            )
+        elif args.command == "m1-gate":
             from form_model.m1 import run_m1_gate
 
             summary = run_m1_gate(

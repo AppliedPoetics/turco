@@ -117,8 +117,15 @@ class NearMiss:
 
 
 class TemplatedRealizer:
+    _word_lines: dict[str, Any] = {}
+    _candidate_results: dict[tuple[str, tuple[str, ...], str], bool] = {}
+    _parsed_lines: dict[str, Any] = {}
+    _default_index: PronunciationIndex | None = None
+
     def __init__(self, index: PronunciationIndex | None = None):
-        self.index = index or PronunciationIndex()
+        if index is None and self._default_index is None:
+            self._default_index = PronunciationIndex()
+        self.index = index or self._default_index
         self._prosodic: Any = None
 
     @property
@@ -129,23 +136,30 @@ class TemplatedRealizer:
             self._prosodic = prosodic
         return self._prosodic
 
+    def _word_line(self, word: str) -> Any:
+        if word not in self._word_lines:
+            if len(self._word_lines) >= 4096:
+                self._word_lines.pop(next(iter(self._word_lines)))
+            self._word_lines[word] = self.prosodic.Text(word).line1
+        return self._word_lines[word]
+
     def _candidate_matches(self, candidate: WordCandidate) -> bool:
-        if not hasattr(self, "_candidate_cache"):
-            self._candidate_cache = {}
         key = (candidate.word, candidate.phones, candidate.stress)
-        if key not in self._candidate_cache:
-            line = self.prosodic.Text(candidate.word).line1
+        if key not in self._candidate_results:
+            if len(self._candidate_results) >= 8192:
+                self._candidate_results.pop(next(iter(self._candidate_results)))
+            line = self._word_line(candidate.word)
             forms = [
                 token.wordform
                 for token in line.wordtokens
                 if token.wordform is not None
             ]
-            self._candidate_cache[key] = bool(
+            self._candidate_results[key] = bool(
                 len(forms) == 1
                 and len(forms[0].syllables) == 1
                 and (forms[0].syllables[0].is_stressed == (candidate.stress == "+"))
             )
-        return self._candidate_cache[key]
+        return self._candidate_results[key]
 
     def _filler_candidate(self, rng: random.Random, stress: str) -> WordCandidate:
         for _ in range(100):
@@ -155,9 +169,13 @@ class TemplatedRealizer:
         raise RuntimeError(f"No Prosodic-compatible filler for stress {stress}")
 
     def _line_matches(self, text: str, spec: LineSpec) -> bool:
-        line = self.prosodic.Text(text).line1
-        line.parse()
-        parse = line.best_parse
+        if text not in self._parsed_lines:
+            if len(self._parsed_lines) >= 4096:
+                self._parsed_lines.pop(next(iter(self._parsed_lines)))
+            line = self.prosodic.Text(text).line1
+            line.parse()
+            self._parsed_lines[text] = line
+        parse = self._parsed_lines[text].best_parse
         return bool(
             parse is not None
             and len(parse.stress_str) == spec.syllables
@@ -169,7 +187,7 @@ class TemplatedRealizer:
             return False
         if not all(self._candidate_matches(candidate) for candidate in candidates):
             return False
-        lines = [self.prosodic.Text(candidate.word).line1 for candidate in candidates]
+        lines = [self._word_line(candidate.word) for candidate in candidates]
         return all(
             first.rime_type(second) == "perfect"
             for index, first in enumerate(lines)
@@ -183,10 +201,8 @@ class TemplatedRealizer:
     ) -> bool:
         if not others:
             return True
-        first_lines = [
-            self.prosodic.Text(candidate.word).line1 for candidate in candidates
-        ]
-        other_lines = [self.prosodic.Text(candidate.word).line1 for candidate in others]
+        first_lines = [self._word_line(candidate.word) for candidate in candidates]
+        other_lines = [self._word_line(candidate.word) for candidate in others]
         return all(
             first.rime_type(second) is None
             for first in first_lines
@@ -282,10 +298,9 @@ class TemplatedRealizer:
         candidate: WordCandidate,
         words: list[str],
     ) -> bool:
-        candidate_line = self.prosodic.Text(candidate.word).line1
+        candidate_line = self._word_line(candidate.word)
         return all(
-            candidate_line.rime_type(self.prosodic.Text(word).line1) is None
-            for word in words
+            candidate_line.rime_type(self._word_line(word)) is None for word in words
         )
 
     def mutate(

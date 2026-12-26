@@ -90,6 +90,32 @@ The M0 gate in the outline is to **measure and report** agreement; it does not
 specify a minimum passing percentage. Reports therefore describe measurement
 coverage and errors separately and do not invent a pass/fail threshold.
 
+## Checkpoint status
+
+- **M1:** PASS — 9/9 positive instances and 21/21 intended near-miss detections.
+- **M2:** machine PASS — 89 questions and 7/7 intended target changes. Human
+  review remains pending, so M2 is not yet marked complete.
+
+See `reports/m1/report.md` and `reports/m2/report.md`.
+
+## Version 0.4.0: M2 questions and baselines
+
+Version 0.4.0 adds deterministic `noul`, `choice`, and `score` questions with
+soft targets, baseline metrics, and an OpenAI-compatible droplet client. See
+[M2 questions and baselines](docs/m2.md).
+
+```bash
+.venv/bin/form-analyzer m2-generate iambic_quatrain --seed 42 --near-misses
+.venv/bin/form-analyzer m2-gate --seeds 0 --output-dir reports/m2
+# After configuring an OpenAI-compatible droplet:
+.venv/bin/form-analyzer m2-gate --seeds 0 --llm --output-dir reports/m2
+```
+
+The machine gate checks intended target changes for every near-miss. M2 remains
+`machine_passed_review_pending` until the small sample in
+`data/reviews/m2/review_sample.jsonl` is actually reviewed and every record is
+marked `agree`.
+
 ## Version 0.3.0: future data and M1
 
 Version 0.3.0 adds versioned annotation bundles and the first generative
@@ -189,6 +215,9 @@ src/form_model/
   grammar.py           Generative form language and independent checks
   realizer.py          CMUdict/Prosodic realizer and single-constraint mutations
   m1.py                Executable M1 gate and realization output
+  questions.py         Typed questions and soft target distributions
+  baselines.py         Analyzer, uniform, and droplet LLM baselines
+  m2.py                M2 generation, baseline, and review gate
   splits.py            Deterministic poem-level development/validation splits
   evaluation.py        Gold agreement metrics and disagreement logs
   datasets/            Haider TEI and Chicago raw readers

@@ -1,4 +1,4 @@
-# Form model
+# Turco: the Applied Poetics formalism model
 
 A structural reader for poetry and a laboratory for inventing poetic forms.
 It answers questions about poems with probabilities and evidence; it does not

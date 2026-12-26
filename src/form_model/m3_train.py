@@ -97,7 +97,9 @@ class M3Trainer:
                 max_options=config.max_options,
                 phonetic=config.phonetic,
             )
-            backbone = AutoModel.from_pretrained(config.backbone)
+            backbone = AutoModel.from_pretrained(
+                config.backbone, torch_dtype=torch.float32
+            )
             backbone.resize_token_embeddings(len(tokenizer))
             model = OptionDebertaClassifier(backbone)
         self.collator = collator

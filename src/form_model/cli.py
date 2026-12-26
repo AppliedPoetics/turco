@@ -278,18 +278,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 Path(args.output).write_text(serialized, encoding="utf-8")
             return 0
 
-        if args.command == "m3-smoke":
-            from form_model.m3 import run_m3_smoke
-
-            summary = run_m3_smoke(
-                output_dir=args.output_dir,
-                device=args.device,
-            )
-        elif args.command == "m3-train":
-            from form_model.m3 import run_m3_config
-
-            summary = run_m3_config(args.config)
-        elif args.command == "review":
+        if args.command == "review":
             if args.review_command == "refresh":
                 from form_model.reviews import refresh_review_sample
 
@@ -375,7 +364,18 @@ def main(argv: Sequence[str] | None = None) -> int:
                 Path(args.output).write_text(serialized, encoding="utf-8")
             return 0
 
-        if args.command == "m2-gate":
+        if args.command == "m3-smoke":
+            from form_model.m3 import run_m3_smoke
+
+            summary = run_m3_smoke(
+                output_dir=args.output_dir,
+                device=args.device,
+            )
+        elif args.command == "m3-train":
+            from form_model.m3 import run_m3_config
+
+            summary = run_m3_config(args.config)
+        elif args.command == "m2-gate":
             from form_model.m2 import run_m2_gate
 
             summary = run_m2_gate(

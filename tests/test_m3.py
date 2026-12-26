@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 
 from torch import nn
@@ -186,3 +187,21 @@ def test_config_files_parse():
         assert config.backbone == "microsoft/deberta-v3-small"
         assert config.holdout_forms == ("refrain_octave",)
         assert config.holdout_operator_combinations == (("repetition", "rhyme"),)
+
+
+def test_smoke_cli_returns_summary(monkeypatch, capsys, tmp_path):
+    from form_model.cli import main
+
+    expected = {"steps": 2}
+    monkeypatch.setattr("form_model.m3.run_m3_smoke", lambda **_: expected)
+    result = main(
+        [
+            "m3-smoke",
+            "--device",
+            "cuda",
+            "--output-dir",
+            str(tmp_path),
+        ]
+    )
+    assert result == 0
+    assert json.loads(capsys.readouterr().out) == expected

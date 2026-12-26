@@ -11,7 +11,7 @@ requires-python = ">=3.12"
 dependencies = [
   "fastapi>=0.115,<1",
   "prosodic==3.10.0",
-  "protobuf>=5.29,<7",
+  "protobuf>=7.36.1,<8",
   "python-multipart>=0.0.20,<1",
   "tiktoken>=0.9,<1",
   "sentencepiece>=0.2.0,<1",

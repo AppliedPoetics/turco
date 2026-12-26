@@ -27,6 +27,8 @@ strong and constrains weak group merges.
 | --- | ---: | ---: | ---: | ---: |
 | Baseline transitive | 47.14% | 60.07% | 85.05% | 70.41% |
 | Repetition + cap + complete | 43.54% | 73.80% | 78.74% | 76.19% |
+| Repetition + cap + hybrid, support 0.5 | 43.46% | 70.85% | 79.49% | 74.92% |
+| Repetition + cap + hybrid, support 0.75 | 43.55% | 73.38% | 78.73% | 75.96% |
 | Repetition + cap + hybrid, support 1.0 | 43.55% | 73.95% | 78.70% | 76.25% |
 
 Complete grouping improves precision and F1 but splits enough true groups to
@@ -35,9 +37,33 @@ almost the same overall behavior. It produces a much safer selective subset:
 hard labels cover 15.93% of stanzas, reach 95.55% exact-scheme accuracy, and
 have 93.48% pair precision and 99.21% pair recall. The baseline-to-hybrid
 regression records 395 fixed and 714 introduced disagreements, so these gains
-must not be described as a uniform improvement. A development-only support
-threshold experiment tests whether majority cross-group evidence can recover
-full-scheme accuracy without unconstrained chaining.
+must not be described as a uniform improvement. Relaxing weak-merge support to
+0.5 or 0.75 does not improve exact accuracy, precision, or F1 over support 1.0,
+so 1.0 is the selected configuration for validation.
+
+## Chicago validation results
+
+| Configuration | Exact schemes | Pair precision | Pair recall | Pair F1 |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline transitive | 47.71% | 65.91% | 85.42% | 74.41% |
+| Selected hybrid | 41.14% | 78.11% | 77.72% | 77.92% |
+
+The hybrid configuration improves precision and F1 but lowers recall and exact
+schemes. Its regression against the transitive baseline contains 111 fixed,
+289 introduced, and 584 changed disagreements. The full-poem exact-scheme use
+case must therefore keep the baseline option visible rather than treating the
+hybrid as universally better.
+
+| Hard-label configuration | Coverage | Exact schemes | Pair precision | Pair recall |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline transitive | 16.29% | 97.28% | 97.53% | 99.18% |
+| Selected hybrid | 18.28% | 95.56% | 97.35% | 97.69% |
+
+Hybrid increases hard-label coverage but the baseline's smaller hard subset is
+slightly more accurate. Hybrid remains the default for precision-sensitive
+label generation because of its full-output precision/F1 and expanded hard
+subset, not because it wins every metric. No support thresholds were changed
+after seeing validation. See `reports/experiments/validation/chicago-regression/`.
 
 ## Haider development results
 
@@ -96,4 +122,26 @@ python scripts/compare_m0_reports.py \
   --baseline reports/experiments/development/haider-independent \
   --candidate reports/experiments/development/haider-final \
   --output-dir reports/experiments/development/haider-regression
+```
+
+The selected validation commands are:
+
+```bash
+form-analyzer evaluate-chicago data/sources/chicago \
+  --split validation \
+  --output-dir reports/experiments/validation/chicago-hybrid
+
+form-analyzer evaluate-chicago data/sources/chicago \
+  --split validation \
+  --no-repetition --no-slant-nucleus-cap --rhyme-grouping transitive \
+  --output-dir reports/experiments/validation/chicago-baseline
+
+form-analyzer evaluate-haider data/sources/haider \
+  --split validation --no-poem-meter --max-alternatives 16 \
+  --output-dir reports/experiments/validation/haider-independent
+
+python scripts/render_m0_report.py \
+  --report-dir reports/experiments/validation \
+  --haider-dir reports/experiments/validation/haider-independent \
+  --chicago-dir reports/experiments/validation/chicago-hybrid
 ```

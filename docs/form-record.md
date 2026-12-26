@@ -88,7 +88,8 @@ configurable and can be disabled for baseline comparisons.
 
 The default `hybrid` grouping gives perfect/repetition links ordinary
 transitive grouping, then merges strong groups through slant/assonance links
-only when every cross-group pair has direct evidence. Strict `complete`
+only when cross-group evidence meets `rhyme_merge_min_support` (1.0, meaning
+every pair, by default). Strict `complete`
 grouping instead requires direct links for every within-group pair. Both avoid
 inferring A–C merely from A–B and B–C. Incomplete or competing attachments are
 preserved in `conflicts` and warnings. `transitive` grouping remains available

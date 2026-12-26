@@ -129,6 +129,21 @@ alternatives recover 112 lines beyond the best parse. In the Chicago
 disagreement logs, 25,028 false positives are direct slant links, making slant
 acceptance the first review target before M1.
 
+## Version 0.2.0 validation summary
+
+The [experiment protocol and comparisons](docs/experiments.md) preserve both
+sides of the trade-offs. On Chicago validation, hybrid improves pair precision
+from 65.91% to 78.11% and F1 from 74.41% to 77.92%, but exact schemes decrease
+from 47.71% to 41.14%. It expands hard-label coverage from 16.29% to 18.28%;
+the baseline's smaller hard subset remains slightly more accurate. Hybrid is
+therefore the default for precision-sensitive labeling, not an exact-scheme
+winner. On Haider validation, independent selection remains the default because
+poem consensus did not reproduce its development-wide exact/foot-type gains.
+
+The combined [validation report](reports/experiments/validation/report.md) and
+regression summaries are versioned. Generated JSONL logs remain reproducible
+locally.
+
 ## Tests
 
 ```bash

@@ -38,11 +38,14 @@ def files_below(path: Path) -> Iterable[Path]:
 
 
 def successful_runs() -> Iterable[Path]:
-    for project in ("m3-small", "m3-smoke"):
-        if (ROOT / "checkpoints" / project).is_dir():
-            yield from files_below(ROOT / "checkpoints" / project)
-    for parent in (ROOT / "checkpoints").glob("m4-*"):
+    root = ROOT / "checkpoints"
+    if not root.is_dir():
+        return
+    for parent in root.iterdir():
         if not parent.is_dir():
+            continue
+        if (parent / "best_model").is_dir():
+            yield from files_below(parent)
             continue
         for run in parent.iterdir():
             if run.is_dir() and (run / "best_model").is_dir():
@@ -60,13 +63,13 @@ def inventory() -> list[Path]:
         sources / "pg_catalog.csv",
         sources / "haider",
         sources / "chicago",
-        sources / "poetree-m4",
-        sources / "poetree-m4-full" / "accepted.jsonl",
-        sources / "poetree-m4-full" / "summary.json",
-        sources / "poetree-m4-full" / "report.json",
-        sources / "poetree-m4-full" / "NOTICE",
-        sources / "poetree-m4-full" / "analysis",
-        sources / "poetree-m4-full" / "partitioned",
+        sources / "poetree-real",
+        sources / "poetree-real-full" / "accepted.jsonl",
+        sources / "poetree-real-full" / "summary.json",
+        sources / "poetree-real-full" / "report.json",
+        sources / "poetree-real-full" / "NOTICE",
+        sources / "poetree-real-full" / "analysis",
+        sources / "poetree-real-full" / "partitioned",
         ROOT / "dist",
     ]
     paths = {path for item in included for path in files_below(item)}
@@ -102,7 +105,9 @@ def manifest(paths: list[Path], *, hashes: bool) -> dict[str, Any]:
         "bucket": BUCKET,
         "prefix": PREFIX,
         "endpoint": ENDPOINT,
-        "root_layout": "Extract/download the development prefix into the repository root.",
+        "root_layout": (
+            "Extract/download the development prefix into the repository root."
+        ),
         "excluded": [
             ".venv",
             "data/sources/en/ (redundant with en.zip and accepted.jsonl)",
@@ -124,9 +129,9 @@ def resume_document(commit: str) -> str:
 4. Run `uv sync --extra dev`.
 5. Install the appropriate PyTorch backend. This project used ROCm 10.2 with
    `torch[device-gfx942]==2.15.0+rocm10.2.0` on AMD; use `--no-sync` afterward.
-6. Use `data/sources/poetree-m4-full/partitioned/splits.json` to reproduce the
-   full split. `configs/m4-full.json` and `configs/m5-full.json` contain the
-   exact training/proposal configurations. Update the hard-coded M4/M5 run ID
+6. Use `data/sources/poetree-real-full/partitioned/splits.json` to reproduce the
+   full split. `configs/real-full.json` and `configs/propose-full.json` contain the
+   exact training/proposal configurations. Update the hard-coded real-poem run ID
    only if you intend to start a new run from a different checkpoint.
 
 The development prefix mirrors the repository layout. Failed runs, virtual
@@ -149,7 +154,8 @@ def parse_credential(value: str) -> tuple[str, str]:
         access, secret = value.split(None, 1)
     else:
         raise ValueError(
-            "TURCO_DO_SPACE must be 'access_key:secret_key', 'access_key secret_key', or credential JSON"
+            "TURCO_DO_SPACE must be 'access_key:secret_key', "
+            "'access_key secret_key', or credential JSON"
         )
     if not access.strip() or not secret.strip():
         raise ValueError("DigitalOcean Spaces credentials cannot be empty")
@@ -162,7 +168,9 @@ def upload(paths: list[Path], details: dict[str, Any]) -> None:
 
     credential = os.environ.get("TURCO_DO_SPACE")
     if not credential:
-        raise RuntimeError("TURCO_DO_SPACE is not set in the OpenCode service environment")
+        raise RuntimeError(
+            "TURCO_DO_SPACE is not set in the OpenCode service environment"
+        )
     access, secret = parse_credential(credential)
     client = boto3.client(
         "s3",
@@ -212,13 +220,18 @@ def main() -> None:
     output = ROOT / "dist" / "development-upload-manifest.json"
     output.parent.mkdir(exist_ok=True)
     output.write_text(json.dumps(details, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({
-        "file_count": details["file_count"],
-        "total_bytes": details["total_bytes"],
-        "manifest": str(output),
-        "destination": f"s3://{BUCKET}/{PREFIX}/",
-        "dry_run": args.dry_run,
-    }, indent=2))
+    print(
+        json.dumps(
+            {
+                "file_count": details["file_count"],
+                "total_bytes": details["total_bytes"],
+                "manifest": str(output),
+                "destination": f"s3://{BUCKET}/{PREFIX}/",
+                "dry_run": args.dry_run,
+            },
+            indent=2,
+        )
+    )
     if args.upload:
         upload(paths, details)
 

@@ -123,7 +123,9 @@ class RightsReview:
         return result
 
 
-def _read_json(value: str | Path | Mapping[str, Any], *, label: str) -> Mapping[str, Any]:
+def _read_json(
+    value: str | Path | Mapping[str, Any], *, label: str
+) -> Mapping[str, Any]:
     if isinstance(value, Mapping):
         return value
     path = Path(value)
@@ -262,7 +264,11 @@ def load_rights_reviews(
 def compute_archive_md5(path: str | Path, *, chunk_size: int = 1024 * 1024) -> str:
     """Compute the MD5 of the actual local archive bytes, in bounded chunks."""
 
-    if isinstance(chunk_size, bool) or not isinstance(chunk_size, int) or chunk_size <= 0:
+    if (
+        isinstance(chunk_size, bool)
+        or not isinstance(chunk_size, int)
+        or chunk_size <= 0
+    ):
         raise ValueError("chunk_size must be a positive integer")
     digest = hashlib.md5()  # noqa: S324 - MD5 is the upstream integrity pin.
     with Path(path).open("rb") as handle:
@@ -361,7 +367,9 @@ def _validate_author_metadata(author: Any) -> Any:
                 raise _RecordRejected("invalid_author")
         for field in ("born", "died"):
             value = item.get(field)
-            if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
+            if value is not None and (
+                isinstance(value, bool) or not isinstance(value, int)
+            ):
                 raise _RecordRejected("invalid_author")
     return author
 
@@ -416,7 +424,11 @@ def _rights_entry(
     source_entry = entries.get(source_id) if source_id is not None else None
     if poem_entry is None and source_entry is None:
         raise _RecordRejected("rights_missing")
-    if poem_entry is not None and source_entry is not None and poem_entry != source_entry:
+    if (
+        poem_entry is not None
+        and source_entry is not None
+        and poem_entry != source_entry
+    ):
         raise _RecordRejected("rights_mismatch")
     if poem_entry is not None:
         return identifier, poem_entry
@@ -508,9 +520,10 @@ def _validate_rights(
 def _validate_publication_basis(
     source: Mapping[str, Any], review: RightsReview
 ) -> None:
-    if review.clearance_basis in PUBLICATION_CLEARANCE_MAX_YEARS and source.get(
-        "year_published"
-    ) != review.publication_year:
+    if (
+        review.clearance_basis in PUBLICATION_CLEARANCE_MAX_YEARS
+        and source.get("year_published") != review.publication_year
+    ):
         raise _RecordRejected("rights_mismatch")
 
 
@@ -541,7 +554,11 @@ def _language_scores(result: Any) -> dict[str, float]:
     for item in result:
         if hasattr(item, "lang"):
             lang, prob = item.lang, item.prob
-        elif isinstance(item, Sequence) and not isinstance(item, (str, bytes)) and len(item) == 2:
+        elif (
+            isinstance(item, Sequence)
+            and not isinstance(item, (str, bytes))
+            and len(item) == 2
+        ):
             lang, prob = item
         else:
             raise ValueError("Unsupported language detector result")
@@ -573,9 +590,14 @@ def english_language_probability(
         elif hasattr(selected, "detect_langs"):
             result = selected.detect_langs(text)
         else:
-            raise TypeError("language_detector must be callable or provide detect_langs")
+            raise TypeError(
+                "language_detector must be callable or provide detect_langs"
+            )
         scores = _language_scores(result)
-        if any(not math.isfinite(score) or not 0.0 <= score <= 1.0 for score in scores.values()):
+        if any(
+            not math.isfinite(score) or not 0.0 <= score <= 1.0
+            for score in scores.values()
+        ):
             raise ValueError("Language probabilities must be in [0, 1]")
     except Exception as exc:
         raise _RecordRejected("language_detection_failed") from exc
@@ -651,7 +673,9 @@ def ingest_poetree_archive(
 
     cfg = load_poetree_config(config)
     reviews = load_rights_reviews(rights)
-    if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit < 0):
+    if limit is not None and (
+        isinstance(limit, bool) or not isinstance(limit, int) or limit < 0
+    ):
         raise ValueError("limit must be a non-negative integer or None")
 
     # These checks must remain before output creation and before reading JSON.
@@ -689,7 +713,13 @@ def ingest_poetree_archive(
                 try:
                     raw_bytes = archive.read(member)
                     record = json.loads(raw_bytes.decode("utf-8"))
-                except (OSError, RuntimeError, UnicodeError, json.JSONDecodeError, zipfile.BadZipFile) as exc:
+                except (
+                    OSError,
+                    RuntimeError,
+                    UnicodeError,
+                    json.JSONDecodeError,
+                    zipfile.BadZipFile,
+                ) as exc:
                     raise _RecordRejected("malformed_json") from exc
 
                 (
@@ -804,9 +834,7 @@ def ingest_poetree_archive(
         json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
-    (destination / "NOTICE").write_text(
-        _notice_text(cfg, actual_md5), encoding="utf-8"
-    )
+    (destination / "NOTICE").write_text(_notice_text(cfg, actual_md5), encoding="utf-8")
     return summary
 
 
@@ -828,12 +856,20 @@ def iter_accepted_poems(path: str | Path) -> Iterator[dict[str, Any]]:
                     raise AcceptedPoemError("Invalid accepted-poem metadata")
                 _validate_author_metadata(poem.get("author"))
                 source = poem.get("source")
-                if not isinstance(source, dict) or source.get("corpus") != SOURCE_CORPUS:
+                if (
+                    not isinstance(source, dict)
+                    or source.get("corpus") != SOURCE_CORPUS
+                ):
                     raise AcceptedPoemError("Invalid accepted-poem source")
                 body, stanzas, text = _validate_body(poem.get("body"))
                 if poem.get("text") != text or poem.get("stanzas") != stanzas:
-                    raise AcceptedPoemError("Accepted-poem text or stanzas do not match body")
-                if poem.get("license") != LICENSE_NAME or poem.get("license_url") != LICENSE_URL:
+                    raise AcceptedPoemError(
+                        "Accepted-poem text or stanzas do not match body"
+                    )
+                if (
+                    poem.get("license") != LICENSE_NAME
+                    or poem.get("license_url") != LICENSE_URL
+                ):
                     raise AcceptedPoemError("Accepted-poem dataset license is missing")
                 provenance = poem.get("provenance")
                 if not isinstance(provenance, dict):
@@ -847,7 +883,10 @@ def iter_accepted_poems(path: str | Path) -> Iterator[dict[str, Any]]:
                     "license": {"name": LICENSE_NAME, "url": LICENSE_URL},
                     "modification_notice": MODIFICATION_NOTICE,
                 }
-                if any(provenance.get(key) != value for key, value in expected_provenance.items()):
+                if any(
+                    provenance.get(key) != value
+                    for key, value in expected_provenance.items()
+                ):
                     raise AcceptedPoemError("Accepted-poem provenance is incomplete")
                 md5 = provenance.get("archive_md5")
                 if not isinstance(md5, str) or not _MD5_RE.fullmatch(md5):
@@ -856,7 +895,9 @@ def iter_accepted_poems(path: str | Path) -> Iterator[dict[str, Any]]:
                 if not isinstance(archive_member, str):
                     raise AcceptedPoemError("Accepted-poem archive member is missing")
                 if PurePosixPath(archive_member).stem != identifier:
-                    raise AcceptedPoemError("Accepted-poem ID and archive member mismatch")
+                    raise AcceptedPoemError(
+                        "Accepted-poem ID and archive member mismatch"
+                    )
                 review_key = provenance.get("rights_review_key")
                 rights_info = poem.get("rights")
                 if not isinstance(review_key, str) or not isinstance(rights_info, dict):
@@ -864,9 +905,13 @@ def iter_accepted_poems(path: str | Path) -> Iterator[dict[str, Any]]:
                 review = _validate_rights(review_key, rights_info, None)
                 _validate_publication_basis(source, review)
                 if rights_info != review.as_dict():
-                    raise AcceptedPoemError("Accepted-poem rights review is not normalized")
+                    raise AcceptedPoemError(
+                        "Accepted-poem rights review is not normalized"
+                    )
                 if poem.get("modification_notice") != MODIFICATION_NOTICE:
-                    raise AcceptedPoemError("Accepted-poem modification notice is missing")
+                    raise AcceptedPoemError(
+                        "Accepted-poem modification notice is missing"
+                    )
                 language = poem.get("language")
                 if (
                     not isinstance(language, dict)
@@ -878,7 +923,9 @@ def iter_accepted_poems(path: str | Path) -> Iterator[dict[str, Any]]:
                     or not isinstance(language.get("threshold"), (int, float))
                     or language["probability"] < language["threshold"]
                 ):
-                    raise AcceptedPoemError("Accepted-poem language metadata is invalid")
+                    raise AcceptedPoemError(
+                        "Accepted-poem language metadata is invalid"
+                    )
             except (
                 json.JSONDecodeError,
                 UnicodeError,

@@ -6,9 +6,8 @@ from pathlib import Path
 
 import pytest
 
-
 spec = importlib.util.spec_from_file_location(
-    "package_m4", Path("scripts/package_m4.py")
+    "package_m4", Path("scripts/package_real_model.py")
 )
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
@@ -47,11 +46,11 @@ def test_model_bundle_has_required_files_and_hashes(tmp_path):
     }
     assert manifest["temperatures"] == {"noul": 1.25}
     weight_entry = next(
-        item for item in manifest["files"] if item["path"] == "best_model/model.safetensors"
+        item
+        for item in manifest["files"]
+        if item["path"] == "best_model/model.safetensors"
     )
-    assert weight_entry["sha256"] == sha256_file(
-        checkpoint / "model.safetensors"
-    )
+    assert weight_entry["sha256"] == sha256_file(checkpoint / "model.safetensors")
     assert weight_entry["bytes"] == len(b"weights")
     assert archive.is_file()
     with tarfile.open(archive, "r:gz") as handle:
@@ -60,9 +59,7 @@ def test_model_bundle_has_required_files_and_hashes(tmp_path):
     assert "bundle/best_model/option_head.pt" in names
     assert "bundle/temperature.json" in names
     assert "bundle/model-manifest.json" in names
-    assert result["archive_sha256"] == hashlib.sha256(
-        archive.read_bytes()
-    ).hexdigest()
+    assert result["archive_sha256"] == hashlib.sha256(archive.read_bytes()).hexdigest()
 
     with pytest.raises(FileExistsError):
         module.package_checkpoint(

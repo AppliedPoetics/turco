@@ -1,4 +1,4 @@
-"""Command-line interface for analysis and M0 evaluation."""
+"""Command-line interface for analysis, datasets, training, and inference."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from form_model import __version__
 from form_model.analyzer import FormAnalyzer
 from form_model.annotations import AnnotationBundle, evaluate_annotation_bundle
 from form_model.evaluation import evaluate_chicago, evaluate_haider
-from form_model.m2 import DEFAULT_REVIEW_PATH
+from form_model.generation import DEFAULT_REVIEW_PATH
 
 
 def _rhyme_types(value: str | None) -> tuple[str, ...]:
@@ -54,6 +54,29 @@ def _add_rhyme_options(parser: argparse.ArgumentParser) -> None:
         "--no-repetition",
         action="store_true",
         help="Do not treat repeated end words as repetition evidence",
+    )
+
+
+def _add_paraphrase_options(parser: argparse.ArgumentParser) -> None:
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        "--llm-paraphrases",
+        dest="llm_paraphrases",
+        action="store_true",
+        default=False,
+        help="Explicitly opt into LLM question rewrites",
+    )
+    group.add_argument(
+        "--no-llm-paraphrases",
+        dest="llm_paraphrases",
+        action="store_false",
+        help="Keep canonical question text (default)",
+    )
+    parser.add_argument(
+        "--paraphrase-variants",
+        type=int,
+        default=2,
+        help="Number of LLM-written variants per question (default: 2)",
     )
 
 
@@ -148,6 +171,24 @@ def build_parser() -> argparse.ArgumentParser:
     _add_rhyme_options(analyze)
     _add_meter_options(analyze)
 
+    ask = commands.add_parser("ask", help="Ask a trained model about a plain-text poem")
+    ask.add_argument("input", help="Poem path, or - for standard input")
+    ask.add_argument("question", help="Natural-language question")
+    ask.add_argument("--checkpoint", required=True, help="Saved best_model directory")
+    ask.add_argument("--forms", help="Comma-separated form choices for identification")
+    ask.add_argument("--options", help="Comma-separated choices for other questions")
+    ask.add_argument("--device", default="auto")
+    ask.add_argument("--max-length", type=int)
+    ask.add_argument(
+        "--no-phonetic", dest="phonetic", action="store_false", default=None
+    )
+    ask.add_argument("--json", action="store_true")
+
+    forms = commands.add_parser(
+        "forms", help="List analyzer and realizer form capabilities"
+    )
+    forms.add_argument("--json", action="store_true")
+
     realize = commands.add_parser(
         "realize", help="Realize a generative form and optional near-misses"
     )
@@ -157,70 +198,122 @@ def build_parser() -> argparse.ArgumentParser:
     realize.add_argument("--analyze", action="store_true")
     realize.add_argument("--output", "-o", default="-")
 
-    m1_gate = commands.add_parser("m1-gate", help="Run the M1 realizer gate")
-    m1_gate.add_argument("--output-dir", default="reports/m1")
-    m1_gate.add_argument("--seeds", default="0,1,2")
-
-    m2_generate = commands.add_parser(
-        "m2-generate", help="Generate typed questions for one realized form"
+    realizer_check = commands.add_parser(
+        "validate-realizers", help="Check realizer positives and targeted near-misses"
     )
-    m2_generate.add_argument("form", help="Built-in form name")
-    m2_generate.add_argument("--seed", type=int, default=0)
-    m2_generate.add_argument("--near-misses", action="store_true")
-    m2_generate.add_argument("--output", "-o", default="-")
+    realizer_check.add_argument("--output-dir", default="reports/realizer")
+    realizer_check.add_argument("--seeds", default="0,1,2")
 
-    m2_gate = commands.add_parser("m2-gate", help="Run the M2 question/baseline gate")
-    m2_gate.add_argument("--output-dir", default="reports/m2")
-    m2_gate.add_argument("--seeds", default="0")
-    m2_gate.add_argument("--review-path", default=str(DEFAULT_REVIEW_PATH))
-    m2_gate.add_argument("--decisions", help="Optional M2.5 decision log path")
-    m2_gate.add_argument("--llm", action="store_true")
-
-    m3_smoke = commands.add_parser(
-        "m3-smoke", help="Run a tiny DeBERTa M3 training job"
+    question_generate = commands.add_parser(
+        "generate-questions", help="Generate typed questions for one realized form"
     )
-    m3_smoke.add_argument("--output-dir", default="checkpoints/m3-smoke")
-    m3_smoke.add_argument("--device", default="auto")
+    question_generate.add_argument("form", help="Built-in form name")
+    question_generate.add_argument("--seed", type=int, default=0)
+    question_generate.add_argument("--near-misses", action="store_true")
+    question_generate.add_argument("--output", "-o", default="-")
+    _add_paraphrase_options(question_generate)
 
-    m3_train = commands.add_parser("m3-train", help="Train M3 from a JSON config")
-    m3_train.add_argument("config")
-
-    m4_ingest = commands.add_parser(
-        "m4-ingest", help="Ingest a local rights-reviewed PoeTree.en archive"
+    generation_check = commands.add_parser(
+        "validate-generation", help="Check generated targets and answering baselines"
     )
-    m4_ingest.add_argument("archive", help="Local en.zip; no download is performed")
-    m4_ingest.add_argument("--config", default="configs/poetree-en.json")
-    m4_ingest.add_argument("--rights", required=True, help="Rights-review manifest")
-    m4_ingest.add_argument("--output-dir", default="data/sources/poetree-m4")
-    m4_ingest.add_argument("--limit", type=int, help="Maximum accepted poems")
+    generation_check.add_argument("--output-dir", default="reports/generation")
+    generation_check.add_argument("--seeds", default="0")
+    generation_check.add_argument("--review-path", default=str(DEFAULT_REVIEW_PATH))
+    generation_check.add_argument("--decisions", help="Optional decision log path")
+    generation_check.add_argument("--llm", action="store_true")
+    _add_paraphrase_options(generation_check)
 
-    m4_prepare = commands.add_parser(
-        "m4-prepare", help="Analyze accepted PoeTree poems into objective questions"
+    real_ingest = commands.add_parser(
+        "ingest-poems", help="Ingest a local rights-reviewed PoeTree.en archive"
     )
-    m4_prepare.add_argument("accepted", help="Validated accepted.jsonl path")
-    m4_prepare.add_argument("--output-dir", default="data/sources/poetree-m4")
-    m4_prepare.add_argument("--max-poems", type=int)
+    real_ingest.add_argument("archive", help="Local en.zip; no download is performed")
+    real_ingest.add_argument("--config", default="configs/poetree-en.json")
+    real_ingest.add_argument("--rights", required=True, help="Rights-review manifest")
+    real_ingest.add_argument("--output-dir", default="data/sources/poetree-real")
+    real_ingest.add_argument("--limit", type=int, help="Maximum accepted poems")
 
-    m4_train = commands.add_parser(
-        "m4-train", help="Fine-tune and evaluate on licensed real poems"
+    real_prepare = commands.add_parser(
+        "prepare-real-poems", help="Analyze accepted poems into objective questions"
     )
-    m4_train.add_argument("config")
+    real_prepare.add_argument("accepted", help="Validated accepted.jsonl path")
+    real_prepare.add_argument("--output-dir", default="data/sources/poetree-real")
+    real_prepare.add_argument("--max-poems", type=int)
 
-    m5_propose = commands.add_parser(
-        "m5-propose", help="Propose feasible, diverse form specifications"
+    real_train = commands.add_parser(
+        "train-real-poems", help="Fine-tune and evaluate on licensed real poems"
     )
-    m5_propose.add_argument("config")
+    real_train.add_argument("config")
 
-    m5_model_propose = commands.add_parser(
-        "m5-model-propose", help="Score diverse form specifications with M4"
+    propose = commands.add_parser(
+        "propose-forms", help="Propose feasible, diverse form specifications"
     )
-    m5_model_propose.add_argument("config")
+    propose.add_argument("config")
 
-    review = commands.add_parser("review", help="M2.5 local human reviewer")
+    score_proposals = commands.add_parser(
+        "score-proposals", help="Score form specifications with a real-poem model"
+    )
+    score_proposals.add_argument("config")
+
+    dataset = commands.add_parser(
+        "dataset", help="Build and inspect frozen training data"
+    )
+    dataset_commands = dataset.add_subparsers(dest="dataset_command", required=True)
+    dataset_build = dataset_commands.add_parser(
+        "build", help="Build canonical offline data"
+    )
+    dataset_build.add_argument("--output", required=True, help="New dataset directory")
+    dataset_build.add_argument("--fixtures", help="Fixture JSON configuration")
+    dataset_build.add_argument("--poems", help="Optional real-poem JSONL input")
+    dataset_build.add_argument("--holdout-forms", default="refrain_octave")
+    dataset_build.add_argument(
+        "--holdout-operators",
+        default="repetition,rhyme",
+        help="Semicolon-separated operator combinations; operators use commas",
+    )
+    dataset_paraphrase = dataset_commands.add_parser(
+        "paraphrase", help="Explicitly expand a frozen dataset with an LLM"
+    )
+    dataset_paraphrase.add_argument("directory")
+    dataset_paraphrase.add_argument("--variants", type=int, default=2)
+    dataset_show = dataset_commands.add_parser("show", help="Show dataset coverage")
+    dataset_show.add_argument("directory")
+    dataset_show.add_argument("--json", action="store_true")
+
+    train = commands.add_parser("train", help="Train from a frozen dataset")
+    train.add_argument("config")
+    train.add_argument("--data", required=True, help="Dataset directory")
+    train.add_argument("--smoke", action="store_true", help="Run two optimizer steps")
+    train.add_argument("--device")
+    train.add_argument("--output-dir")
+
+    pipeline = commands.add_parser(
+        "pipeline", help="Run the complete data-and-training pipeline"
+    )
+    pipeline_commands = pipeline.add_subparsers(dest="pipeline_command", required=True)
+    pipeline_run = pipeline_commands.add_parser(
+        "run", help="Build a dataset and train from that exact artifact"
+    )
+    pipeline_run.add_argument("config")
+    pipeline_run.add_argument("--data", required=True, help="New dataset directory")
+    pipeline_run.add_argument("--fixtures")
+    pipeline_run.add_argument("--poems")
+    pipeline_run.add_argument("--holdout-forms", default="refrain_octave")
+    pipeline_run.add_argument("--holdout-operators", default="repetition,rhyme")
+    pipeline_run.add_argument("--paraphrase", action="store_true")
+    pipeline_run.add_argument("--paraphrase-variants", type=int, default=2)
+    pipeline_run.add_argument("--smoke", action="store_true")
+    pipeline_run.add_argument("--device")
+    pipeline_run.add_argument("--output-dir")
+    pipeline_run.add_argument("--json", action="store_true")
+
+    review = commands.add_parser("review", help="Local human reviewer")
     review_commands = review.add_subparsers(dest="review_command", required=True)
     review_serve = review_commands.add_parser("serve")
     review_serve.add_argument("--host", default="127.0.0.1")
     review_serve.add_argument("--port", type=int, default=8765)
+    review_serve.add_argument(
+        "--dataset", help="Read the current review file from a dataset"
+    )
     review_serve.add_argument("--review-file", default=str(DEFAULT_REVIEW_PATH))
     review_serve.add_argument("--decisions")
     review_serve.add_argument("--blind", action="store_true")
@@ -234,10 +327,11 @@ def build_parser() -> argparse.ArgumentParser:
     review_refresh = review_commands.add_parser("refresh")
     review_refresh.add_argument("--review-file", default=str(DEFAULT_REVIEW_PATH))
     review_refresh.add_argument("--decisions")
-    review_refresh.add_argument("--output-dir", default="data/reviews/m2-v1")
+    review_refresh.add_argument("--output-dir", default="data/reviews/generation-v1")
     review_refresh.add_argument("--archive-name", default="archive-v0")
     review_refresh.add_argument("--seeds", default="0")
     review_refresh.add_argument("--reason", required=True)
+    _add_paraphrase_options(review_refresh)
 
     annotations = commands.add_parser(
         "evaluate-annotations",
@@ -252,7 +346,7 @@ def build_parser() -> argparse.ArgumentParser:
     haider.add_argument(
         "data_dir", help="Haider repository, SmallGold, or meter directory"
     )
-    haider.add_argument("--output-dir", default="reports/m0/haider")
+    haider.add_argument("--output-dir", default="reports/analyzer/haider")
     haider.add_argument("--limit", type=int, help="Evaluate at most this many poems")
     haider.add_argument(
         "--split",
@@ -266,7 +360,7 @@ def build_parser() -> argparse.ArgumentParser:
         "evaluate-chicago", help="Measure agreement with Chicago English gold"
     )
     chicago.add_argument("data_dir", help="Chicago repository or english_raw directory")
-    chicago.add_argument("--output-dir", default="reports/m0/chicago")
+    chicago.add_argument("--output-dir", default="reports/analyzer/chicago")
     chicago.add_argument("--limit", type=int, help="Evaluate at most this many stanzas")
     chicago.add_argument(
         "--authors", help="Comma-separated raw-file basenames, such as wyatt,pope"
@@ -309,7 +403,152 @@ def main(argv: Sequence[str] | None = None) -> int:
                 Path(args.output).write_text(serialized, encoding="utf-8")
             return 0
 
-        if args.command == "review":
+        if args.command == "ask":
+            from form_model.inference import answer_question, format_prediction
+
+            text = (
+                sys.stdin.read()
+                if args.input == "-"
+                else Path(args.input).read_text(encoding="utf-8")
+            )
+            result = answer_question(
+                text,
+                args.question,
+                checkpoint=args.checkpoint,
+                names=_form_names(args.forms) or None,
+                options=(
+                    tuple(
+                        part.strip() for part in args.options.split(",") if part.strip()
+                    )
+                    if args.options
+                    else None
+                ),
+                device=args.device,
+                max_length=args.max_length,
+                phonetic=args.phonetic,
+            )
+            if args.json:
+                json.dump(result, sys.stdout, indent=2, ensure_ascii=False)
+                sys.stdout.write("\n")
+            else:
+                print(format_prediction(result))
+            return 0
+
+        if args.command == "forms":
+            from form_model.registry import FORM_REGISTRY
+
+            if args.json:
+                summary = {
+                    name: {
+                        "display_name": form.display_name,
+                        "analyzer_spec": form.can_analyze_named_form,
+                        "realizer_spec": form.can_realize,
+                    }
+                    for name, form in FORM_REGISTRY.items()
+                }
+                json.dump(summary, sys.stdout, indent=2, ensure_ascii=False)
+                sys.stdout.write("\n")
+                return 0
+            else:
+                print("NAME                    ANALYZER SPEC    REALIZER SPEC")
+                for name, form in FORM_REGISTRY.items():
+                    analyzer = "yes" if form.can_analyze_named_form else "no"
+                    realizer = "yes" if form.can_realize else "no"
+                    print(f"{name:<23} {analyzer:<16} {realizer}")
+                return 0
+
+        if args.command == "dataset":
+            from form_model.dataset import (
+                build_dataset,
+                format_manifest,
+                load_dataset,
+                paraphrase_dataset,
+            )
+
+            if args.dataset_command == "build":
+                fixtures = (
+                    json.loads(Path(args.fixtures).read_text(encoding="utf-8"))
+                    if args.fixtures
+                    else None
+                )
+                holdout_operators = tuple(
+                    tuple(part.strip() for part in combo.split(",") if part.strip())
+                    for combo in args.holdout_operators.split(";")
+                    if combo.strip()
+                )
+                summary = build_dataset(
+                    args.output,
+                    fixtures=fixtures,
+                    poems_path=args.poems,
+                    holdout_forms=tuple(
+                        part.strip()
+                        for part in args.holdout_forms.split(",")
+                        if part.strip()
+                    ),
+                    holdout_operators=holdout_operators,
+                )
+            elif args.dataset_command == "paraphrase":
+                summary = paraphrase_dataset(args.directory, variants=args.variants)
+            else:
+                _, summary = load_dataset(args.directory)
+            if args.dataset_command == "show" and args.json:
+                json.dump(summary, sys.stdout, indent=2, ensure_ascii=False)
+                sys.stdout.write("\n")
+                return 0
+            print(format_manifest(summary))
+            return 0
+
+        if args.command == "pipeline":
+            from form_model.pipeline import format_pipeline_result, run_pipeline
+
+            result = run_pipeline(
+                config=args.config,
+                data=args.data,
+                fixtures=(
+                    json.loads(Path(args.fixtures).read_text(encoding="utf-8"))
+                    if args.fixtures
+                    else None
+                ),
+                poems_path=args.poems,
+                holdout_forms=tuple(
+                    part.strip()
+                    for part in args.holdout_forms.split(",")
+                    if part.strip()
+                ),
+                holdout_operators=tuple(
+                    tuple(part.strip() for part in combo.split(",") if part.strip())
+                    for combo in args.holdout_operators.split(";")
+                    if combo.strip()
+                ),
+                paraphrase=args.paraphrase,
+                paraphrase_variants=args.paraphrase_variants,
+                smoke=args.smoke,
+                device=args.device,
+                output_dir=args.output_dir,
+            )
+            if args.json:
+                json.dump(result, sys.stdout, indent=2, ensure_ascii=False)
+                sys.stdout.write("\n")
+            else:
+                print(format_pipeline_result(result))
+            return 0
+
+        if args.command == "train":
+            from form_model.training import run_training
+
+            summary = run_training(
+                args.config,
+                data=args.data,
+                smoke=args.smoke,
+                device=args.device,
+                output_dir=args.output_dir,
+            )
+            json.dump(
+                summary, sys.stdout, indent=2, ensure_ascii=False, allow_nan=False
+            )
+            sys.stdout.write("\n")
+            return 0
+        elif args.command == "review":
             if args.review_command == "refresh":
                 from form_model.reviews import refresh_review_sample
 
@@ -321,25 +560,34 @@ def main(argv: Sequence[str] | None = None) -> int:
                     seeds=tuple(int(value) for value in args.seeds.split(",")),
                     reason=args.reason,
                     archive_name=args.archive_name,
+                    llm_paraphrases=args.llm_paraphrases,
+                    paraphrase_variants=args.paraphrase_variants,
                 )
                 json.dump(summary, sys.stdout, indent=2, ensure_ascii=False)
                 sys.stdout.write("\n")
                 return 0
             if args.host not in {"127.0.0.1", "localhost", "::1"}:
                 raise ValueError(
-                    "M2.5 is local-only; use an SSH tunnel instead of a remote host"
+                    "The reviewer is local-only; use an SSH tunnel for remote access"
                 )
             import uvicorn
 
             from form_model.review_app import create_app
             from form_model.reviews import ReviewStore
 
+            review_file = Path(args.review_file)
+            if args.dataset:
+                dataset_root = Path(args.dataset)
+                manifest = json.loads(
+                    (dataset_root / "manifest.json").read_text(encoding="utf-8")
+                )
+                review_file = dataset_root / manifest["review_file"]
             decision_path = (
                 Path(args.decisions)
                 if args.decisions
-                else Path(args.review_file).with_name("decisions.jsonl")
+                else review_file.with_name("decisions.jsonl")
             )
-            store = ReviewStore(Path(args.review_file), decision_path)
+            store = ReviewStore(review_file, decision_path)
             reviewer_options = (
                 tuple(
                     name.strip()
@@ -356,7 +604,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 reviewer_options=reviewer_options,
             )
             url = f"http://{args.host}:{args.port}"
-            print(f"M2.5 reviewer: {url}", flush=True)
+            print(f"Reviewer: {url}", flush=True)
             if args.open_browser:
                 import webbrowser
 
@@ -365,7 +613,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
 
         if args.command == "realize":
-            from form_model.m1 import write_realization
+            from form_model.realization import write_realization
 
             payload = write_realization(
                 args.form,
@@ -380,13 +628,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 Path(args.output).write_text(serialized, encoding="utf-8")
             return 0
 
-        if args.command == "m2-generate":
-            from form_model.m2 import write_questions
+        if args.command == "generate-questions":
+            from form_model.generation import write_questions
 
             payload = write_questions(
                 args.form,
                 seed=args.seed,
                 include_near_misses=args.near_misses,
+                llm_paraphrases=args.llm_paraphrases,
+                paraphrase_variants=args.paraphrase_variants,
             )
             serialized = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
             if args.output == "-":
@@ -395,61 +645,52 @@ def main(argv: Sequence[str] | None = None) -> int:
                 Path(args.output).write_text(serialized, encoding="utf-8")
             return 0
 
-        if args.command == "m3-smoke":
-            from form_model.m3 import run_m3_smoke
+        if args.command == "ingest-poems":
+            from form_model.real_data_prepare import run_real_ingestion
 
-            summary = run_m3_smoke(
-                output_dir=args.output_dir,
-                device=args.device,
-            )
-        elif args.command == "m3-train":
-            from form_model.m3 import run_m3_config
-
-            summary = run_m3_config(args.config)
-        elif args.command == "m4-ingest":
-            from form_model.m4_prepare import run_m4_ingestion
-
-            summary = run_m4_ingestion(
+            summary = run_real_ingestion(
                 args.archive,
                 config_path=args.config,
                 rights_path=args.rights,
                 output_dir=args.output_dir,
                 limit=args.limit,
             )
-        elif args.command == "m4-prepare":
-            from form_model.m4_prepare import prepare_m4_questions
+        elif args.command == "prepare-real-poems":
+            from form_model.real_data_prepare import prepare_real_questions
 
-            summary = prepare_m4_questions(
+            summary = prepare_real_questions(
                 args.accepted,
                 args.output_dir,
                 max_poems=args.max_poems,
             )
-        elif args.command == "m4-train":
-            from form_model.m4 import run_m4_config
+        elif args.command == "train-real-poems":
+            from form_model.real_training import run_real_config
 
-            summary = run_m4_config(args.config)
-        elif args.command == "m5-propose":
-            from form_model.m5_proposer import run_m5_config
+            summary = run_real_config(args.config)
+        elif args.command == "propose-forms":
+            from form_model.proposer import run_proposer_config
 
-            summary = run_m5_config(args.config)
-        elif args.command == "m5-model-propose":
-            from form_model.m5_model import run_m5_model_config
+            summary = run_proposer_config(args.config)
+        elif args.command == "score-proposals":
+            from form_model.proposal_model import run_proposal_model_config
 
-            summary = run_m5_model_config(args.config)
-        elif args.command == "m2-gate":
-            from form_model.m2 import run_m2_gate
+            summary = run_proposal_model_config(args.config)
+        elif args.command == "validate-generation":
+            from form_model.generation import run_generation_checks
 
-            summary = run_m2_gate(
+            summary = run_generation_checks(
                 seeds=tuple(int(value) for value in args.seeds.split(",")),
                 output_dir=args.output_dir,
                 review_path=args.review_path,
                 decision_path=args.decisions,
                 use_llm=args.llm,
+                llm_paraphrases=args.llm_paraphrases,
+                paraphrase_variants=args.paraphrase_variants,
             )
-        elif args.command == "m1-gate":
-            from form_model.m1 import run_m1_gate
+        elif args.command == "validate-realizers":
+            from form_model.realization import run_realizer_checks
 
-            summary = run_m1_gate(
+            summary = run_realizer_checks(
                 seeds=tuple(int(value) for value in args.seeds.split(",")),
                 output_dir=args.output_dir,
             )

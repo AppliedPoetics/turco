@@ -1,4 +1,4 @@
-"""Minimal production inference service for M4 checkpoints."""
+"""Minimal production inference service for real-poem checkpoints."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import uvicorn
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from form_model.m3_predict import OptionDebertaPredictor
+from form_model.predictor import OptionDebertaPredictor
 from form_model.questions import Question, QuestionOption, QuestionTriple
 
 
@@ -76,7 +76,7 @@ def create_app(
     @app.post("/v1/propose")
     def propose(request: ProposalRequest) -> dict[str, Any]:
         if proposal_service is None:
-            raise HTTPException(503, "M5 proposal service is unavailable")
+            raise HTTPException(503, "Proposal proposal service is unavailable")
         try:
             return proposal_service.propose(
                 poems=[poem.model_dump() for poem in request.poems],
@@ -140,7 +140,9 @@ def create_app(
 
 
 def create_app_from_env() -> FastAPI:
-    checkpoint = Path(os.environ.get("FORM_MODEL_CHECKPOINT", "/opt/form-model/best_model"))
+    checkpoint = Path(
+        os.environ.get("FORM_MODEL_CHECKPOINT", "/opt/form-model/best_model")
+    )
     temperature = Path(
         os.environ.get(
             "FORM_MODEL_TEMPERATURE", str(checkpoint.parent / "temperature.json")
@@ -166,9 +168,9 @@ def create_app_from_env() -> FastAPI:
         phonetic=os.environ.get("FORM_MODEL_PHONETIC", "1") not in {"0", "false", "no"},
     )
     from form_model.analyzer import FormAnalyzer
-    from form_model.m5_service import M5ProposalService
+    from form_model.proposal_service import ProposalService
 
-    proposal_service = M5ProposalService(predictor, FormAnalyzer())
+    proposal_service = ProposalService(predictor, FormAnalyzer())
     return create_app(predictor, manifest, proposal_service)
 
 

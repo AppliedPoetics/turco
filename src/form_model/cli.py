@@ -211,6 +211,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     m5_propose.add_argument("config")
 
+    m5_model_propose = commands.add_parser(
+        "m5-model-propose", help="Score diverse form specifications with M4"
+    )
+    m5_model_propose.add_argument("config")
+
     review = commands.add_parser("review", help="M2.5 local human reviewer")
     review_commands = review.add_subparsers(dest="review_command", required=True)
     review_serve = review_commands.add_parser("serve")
@@ -427,6 +432,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             from form_model.m5_proposer import run_m5_config
 
             summary = run_m5_config(args.config)
+        elif args.command == "m5-model-propose":
+            from form_model.m5_model import run_m5_model_config
+
+            summary = run_m5_model_config(args.config)
         elif args.command == "m2-gate":
             from form_model.m2 import run_m2_gate
 

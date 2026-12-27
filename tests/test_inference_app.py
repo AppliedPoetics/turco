@@ -71,13 +71,16 @@ def test_prediction_envelope_uses_question_options_and_omits_targets():
 class FakeProposalService:
     def propose(self, **kwargs):
         return {
-            "m5": {"status": "shortlist_ready", "m4_model_scoring": "available"},
+            "proposal": {
+                "status": "shortlist_ready",
+                "real_model_scoring": "available",
+            },
             "shortlist": [],
             "model_evaluation": {"request": kwargs},
         }
 
 
-def test_m5_proposal_endpoint():
+def test_proposal_proposal_endpoint():
     app = TestClient(
         create_app(
             FakePredictor(),
@@ -95,7 +98,7 @@ def test_m5_proposal_endpoint():
     )
     assert response.status_code == 200
     payload = response.json()
-    assert payload["m5"]["m4_model_scoring"] == "available"
+    assert payload["proposal"]["real_model_scoring"] == "available"
     request = payload["model_evaluation"]["request"]
     assert request["poems"][0]["id"] == "poem-a"
     assert request["parents"] is None

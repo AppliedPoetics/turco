@@ -54,9 +54,7 @@ def _git_metadata() -> dict[str, Any]:
 
 
 def _write_json(path: Path, value: Any) -> bytes:
-    payload = (json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode(
-        "utf-8"
-    )
+    payload = (json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_bytes(payload)
     temporary.replace(path)
@@ -82,9 +80,7 @@ class RunArtifacts:
         started = _utc_now()
         git = _git_metadata()
         commit = git["commit"]
-        run_id = (
-            f"{started:%Y%m%dT%H%M%SZ}-{commit[:12] if commit else 'nogit'}"
-        )
+        run_id = f"{started:%Y%m%dT%H%M%SZ}-{commit[:12] if commit else 'nogit'}"
         directory = Path(base_directory) / run_id
         directory.mkdir(parents=True, exist_ok=False)
 

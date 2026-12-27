@@ -362,9 +362,7 @@ def test_duplicate_requires_literal_json_false(tmp_path, duplicate):
 def test_missing_duplicate_field_is_not_falsy_acceptance(tmp_path):
     invalid = poem()
     del invalid["duplicate"]
-    summary, output = ingest_fixture(
-        tmp_path, [invalid], {"poem-1": cleared_review()}
-    )
+    summary, output = ingest_fixture(tmp_path, [invalid], {"poem-1": cleared_review()})
     assert summary["accepted"] == 0
     assert read_jsonl(output / "rejected.jsonl")[0]["reason"] == "duplicate_not_false"
 
@@ -405,7 +403,10 @@ def test_language_rights_corpus_and_malformed_filtering_without_text_leaks(tmp_p
     assert uncleared_title not in rejected_payload
     assert "Bonjour" not in rejected_payload
     assert "Fixture Author" not in rejected_payload
-    assert all(set(item) == {"archive_member", "reason"} for item in read_jsonl(output / "rejected.jsonl"))
+    assert all(
+        set(item) == {"archive_member", "reason"}
+        for item in read_jsonl(output / "rejected.jsonl")
+    )
 
 
 def test_stanzas_order_provenance_notice_and_accepted_reader(tmp_path):
@@ -503,7 +504,10 @@ def test_conflicting_poem_and_source_id_reviews_are_rejected(tmp_path):
 
 def test_accepted_limit_streams_prefix_and_marks_partial_archive(tmp_path):
     records = [poem(f"poem-{index}") for index in range(3)]
-    reviews = {record["id"]: cleared_review(10000 + index) for index, record in enumerate(records)}
+    reviews = {
+        record["id"]: cleared_review(10000 + index)
+        for index, record in enumerate(records)
+    }
     summary, output = ingest_fixture(tmp_path, records, reviews, limit=1)
 
     assert summary["accepted"] == 1

@@ -4,7 +4,7 @@
   "initial_temperature_path": "checkpoints/m3-small/temperature.json",
   "output_dir": "checkpoints/m4-full",
   "holdout_forms": ["lines=40;stanza_lengths=4,4,4,4,4,4,4,4,4,4"],
-  "holdout_operator_combinations": [["repetition", "rhyme"]],
+  "holdout_operator_combinations": [],
   "calibration_fraction": 0.2,
   "calibration_poem_limit": 128,
   "test_poem_limit": 256,

@@ -153,9 +153,10 @@ Build the analyzer first, because every label, baseline, and generator check dep
 | M3 First model | Small CPU training run with the loss above and per-type temperature scaling | Accuracy, Brier score, and calibration error reported on held-out forms and operator combinations |
 | M4 Real poems | Stage C training on PoeTree English; temperature fit on held-out real poems | Results reported on the Haider and Chicago gold sets |
 | M5 Proposer loop | Feasibility check, scoring, diversity ranking, shortlist format | A shortlist poets can review |
-| M6 Interface | Diagnostic output and per-user calibration for user-defined criteria | A small group of poets tries it |
+| M6 Lexical constraint solver | Joint syllable/stress, rhyme, and repetition solving with witnesses, conflicts, and bounded-search certificates | Every feasible witness validates independently; every infeasible result has a reproducible proof; no resource-exhausted result is called infeasible |
+| M7 Interface | Diagnostic output and per-user calibration for user-defined criteria | A small group of poets tries it |
 
-After M6: other languages (DLK for German meter is the first candidate), audio alignment, and a model-size scaling study.
+After M7: other languages (DLK for German meter is the first candidate), audio alignment, and a model-size scaling study.
 
 ## Open decisions and risks
 
@@ -168,7 +169,7 @@ Six decisions are still open, and the biggest risks come from training on analyz
 - The backbone model and size.
 - Whether the phonetic side channel is inline text or per-token feature embeddings.
 - English only, or German as well through DLK.
-- Whether to pursue a base-model release and a scaling study after M6.
+- Whether to pursue a base-model release and a scaling study after M7.
 
 **Risks**
 

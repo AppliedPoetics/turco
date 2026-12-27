@@ -70,6 +70,7 @@ def inventory() -> list[Path]:
         ROOT / "dist",
     ]
     paths = {path for item in included for path in files_below(item)}
+    paths.discard(ROOT / "dist" / "development-upload-manifest.json")
     paths.update(successful_runs())
     return sorted(paths, key=lambda path: path.relative_to(ROOT).as_posix())
 

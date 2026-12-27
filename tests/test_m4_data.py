@@ -526,3 +526,27 @@ def test_many_stress_alternatives_are_aggregated_without_losing_evidence():
     aggregation = stress.question.criteria["option_aggregation"]
     assert aggregation["aggregated_alternative_count"] == 17
     assert aggregation["full_evidence_preserved"] is True
+
+
+def test_long_stanza_rhyme_questions_are_chunked_with_full_evidence():
+    record = fixture_record()
+    record.stanzas[0].lines = list(range(1, 41))
+    record.stanzas[0].rhyme_groups = list(range(1, 41))
+    triples = RealPoemQuestionGenerator().generate(record, "long-stanza")
+    rhyme = [
+        triple
+        for triple in triples
+        if triple.question.key.startswith("stanza_1_rhyme_scheme")
+    ]
+    assert [triple.question.key for triple in rhyme] == [
+        "stanza_1_rhyme_scheme_lines_1_16",
+        "stanza_1_rhyme_scheme_lines_17_32",
+        "stanza_1_rhyme_scheme_lines_33_40",
+    ]
+    for triple in rhyme:
+        assert len(triple.question.criteria["rhyme_groups"]) == 40
+        assert len(triple.source["rhyme_groups"]) == 40
+        assert triple.question.criteria["observed_scheme"]
+        assert "chunk_observed_scheme" in triple.question.criteria
+        assert len(triple.question.options) <= 6
+        assert all(len(option.text) <= 50 for option in triple.question.options)

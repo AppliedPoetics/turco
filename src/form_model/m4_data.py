@@ -292,6 +292,65 @@ def _stress_option_distribution(
     return options, target, aggregation
 
 
+def _rhyme_question_components(
+    stanza: Any, *, poem_id: str
+) -> list[dict[str, Any]]:
+    groups = list(stanza.rhyme_groups)
+    line_count = len(groups)
+    chunks = (
+        [(1, line_count)]
+        if line_count <= 16
+        else [
+            (start, min(start + 15, line_count))
+            for start in range(1, line_count + 1, 16)
+        ]
+    )
+    components = []
+    for start, end in chunks:
+        chunked = start != 1 or end != line_count
+        scheme = groups_to_scheme(groups[start - 1 : end])
+        key = f"stanza_{stanza.number}_rhyme_scheme"
+        text = f"Which rhyme scheme describes stanza {stanza.number}?"
+        evidence = {}
+        if chunked:
+            key += f"_lines_{start}_{end}"
+            text = (
+                f"Which rhyme scheme describes lines {start}-{end} "
+                f"of stanza {stanza.number}?"
+            )
+            evidence = {
+                "line_start": start,
+                "line_end": end,
+                "chunk_observed_scheme": scheme,
+            }
+        schemes = _rhyme_schemes(scheme, end - start + 1)
+        options = tuple(
+            QuestionOption(
+                f"scheme_{index}",
+                candidate,
+                "Letters identify rhyme groups within this stanza chunk.",
+            )
+            for index, candidate in enumerate(schemes, 1)
+        )
+        options, target = _shuffled_options(
+            options,
+            {"scheme_1": 1.0},
+            poem_id=poem_id,
+            question_key=key,
+            identifier_prefix="scheme",
+        )
+        components.append(
+            {
+                "key": key,
+                "text": text,
+                "options": options,
+                "target": target,
+                "evidence": evidence,
+            }
+        )
+    return components
+
+
 class RealPoemQuestionGenerator:
     """Create typed questions solely from an existing ``FormRecord``.
 
@@ -445,50 +504,38 @@ class RealPoemQuestionGenerator:
                 continue
             if not stanza.rhyme_scheme or not stanza.lines:
                 continue
-            schemes = _rhyme_schemes(stanza.rhyme_scheme, len(stanza.lines))
-            options = tuple(
-                QuestionOption(
-                    f"scheme_{index}",
-                    scheme,
-                    "Letters identify rhyme groups within this stanza.",
+            for component in _rhyme_question_components(
+                stanza, poem_id=identifier
+            ):
+                criteria = {
+                    "rule": "stanza_rhyme_scheme",
+                    "stanza": stanza.number,
+                    "observed_scheme": stanza.rhyme_scheme,
+                    "rhyme_groups": list(stanza.rhyme_groups),
+                    "evidence_status": stanza.label_status,
+                    **component["evidence"],
+                }
+                triples.append(
+                    QuestionTriple(
+                        record.text,
+                        Question(
+                            component["key"],
+                            "choice",
+                            component["text"],
+                            component["options"],
+                            criteria,
+                        ),
+                        component["target"],
+                        source(
+                            "rhyme",
+                            stanza=stanza.number,
+                            label_status=stanza.label_status,
+                            rhyme_scheme=stanza.rhyme_scheme,
+                            rhyme_groups=list(stanza.rhyme_groups),
+                            **component["evidence"],
+                        ),
+                    )
                 )
-                for index, scheme in enumerate(schemes, 1)
-            )
-            key = f"stanza_{stanza.number}_rhyme_scheme"
-            options, target = _shuffled_options(
-                options,
-                {"scheme_1": 1.0},
-                poem_id=identifier,
-                question_key=key,
-                identifier_prefix="scheme",
-            )
-            criteria = {
-                "rule": "stanza_rhyme_scheme",
-                "stanza": stanza.number,
-                "observed_scheme": stanza.rhyme_scheme,
-                "rhyme_groups": list(stanza.rhyme_groups),
-                "evidence_status": stanza.label_status,
-            }
-            triples.append(
-                QuestionTriple(
-                    record.text,
-                    Question(
-                        key,
-                        "choice",
-                        f"Which rhyme scheme describes stanza {stanza.number}?",
-                        options,
-                        criteria,
-                    ),
-                    target,
-                    source(
-                        "rhyme",
-                        stanza=stanza.number,
-                        label_status=stanza.label_status,
-                        rhyme_scheme=stanza.rhyme_scheme,
-                        rhyme_groups=list(stanza.rhyme_groups),
-                    ),
-                )
-            )
 
         alternative_sets: dict[int, _AlternativeSet] = {}
         for line in sorted(record.lines, key=lambda item: item.number):

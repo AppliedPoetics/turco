@@ -30,6 +30,7 @@ dev = [
 
 [project.scripts]
 form-analyzer = "form_model.cli:main"
+form-inference-server = "form_model.inference_app:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

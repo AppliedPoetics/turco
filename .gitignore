@@ -13,3 +13,13 @@ reports/**/*.stdout.json
 data/reviews/**/*.bak
 data/reviews/**/*.lock
 data/reviews/**/*.tmp
+
+# Large poetry inputs and frozen datasets belong outside the checkout.
+data/form-*/
+turco-form-*/
+.turco-form-*/
+turco-poems*
+*.ndjson
+*.ndjson.gz
+en.zip
+gutenberg-*.zip

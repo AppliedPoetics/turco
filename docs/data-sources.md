@@ -12,6 +12,11 @@ The evaluation data is external and is not committed to the project. Run
 | [Chicago Rhyming Poetry Corpus](https://github.com/sravanareddy/rhymedata), commit `ba254240` | Gold stanza rhyme schemes | The README states that the poetry is public domain. Raw annotations, not only end-word files, are used for evaluation. |
 | [PoeTree.en 1.0.0](https://zenodo.org/records/17414036), DOI `10.5281/zenodo.17414036` | Real English poems | PoeTree licenses `en` as CC BY-SA 4.0, but underlying Gutenberg rights are not worldwide per-poem clearance. Ingestion additionally requires the strict source-level rights manifest described in [real-poem training](real-poems.md). |
 
+The larger PoeTree and Gutenberg Poetry training sources, merge script, and
+streaming production builder are documented in
+[External poetry data and streaming production builds](poetry-production.md).
+Those inputs and generated datasets are stored externally rather than committed.
+
 ## Why CMUdict is vendored
 
 The **dictionary data** and the **`cmudict` Python wrapper** have different

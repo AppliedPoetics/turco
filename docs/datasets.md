@@ -29,6 +29,11 @@ forms cannot be passed as realizer fixtures.
 The destination must be new. This prevents an accidental build from overwriting
 a reviewed or paraphrased dataset.
 
+For the full external PoeTree/Gutenberg pipeline and a streaming builder that
+does not retain all generated questions in memory, see
+[External poetry data and streaming production builds](poetry-production.md).
+Large inputs and generated datasets should live outside the Git checkout.
+
 ## Add real poems
 
 `--poems PATH` reads one JSON object per nonblank line. Required and optional

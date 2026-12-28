@@ -88,6 +88,10 @@ uv run form-analyzer dataset build \
   --output data/form-v2
 ```
 
+For the external PoeTree/Gutenberg merge and resumable streaming production
+builder, see [the poetry production guide](docs/poetry-production.md). Large
+inputs and generated datasets are intentionally stored outside Git.
+
 LLM paraphrasing is optional and explicit:
 
 ```bash

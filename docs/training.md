@@ -70,7 +70,11 @@ Main fields are:
 - `eval_every`, `log_every`, `warmup_ratio`, and `weight_decay`;
 - `device`, `bf16`, and `num_workers`;
 - `holdout_forms` and `holdout_operator_combinations`;
-- optional `llm_baseline`.
+- optional `llm_baseline`;
+- `early_stopping_patience` (disabled by default) and
+  `early_stopping_min_delta` (default `0.0005`). When patience is set to `4`,
+  training stops after four evaluations without a Brier improvement of at least
+  `min_delta`. The best checkpoint is retained and restored for final calibration.
 
 Operator combinations use subset matching: holding out `repetition + rhyme`
 also holds out forms with other primitives present. Keep these settings aligned

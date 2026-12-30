@@ -255,6 +255,43 @@ def test_smoke_training_writes_checkpoint_and_metrics(tmp_path):
     assert (output / "COMPLETED").is_file()
 
 
+def test_early_stopping_preserves_best_checkpoint_and_completes_run(tmp_path):
+    config = TrainingConfig(
+        output_dir=str(tmp_path),
+        device="cpu",
+        batch_size=1,
+        max_steps=10,
+        eval_every=1,
+        log_every=1,
+        learning_rate=0.0,
+        early_stopping_patience=1,
+        early_stopping_min_delta=1e9,
+    )
+    trainer = FormModelTrainer(
+        config,
+        model=OptionDebertaClassifier(TinyBackbone()),
+        collator=OptionMarkerCollator(FakeTokenizer(), phonetic=False),
+    )
+    summary = trainer.train(
+        [triple("rhymed_quatrain"), triple("iambic_quatrain"), triple("refrain_octave")]
+    )
+    output = Path(summary["run_dir"])
+    assert summary["steps"] == 2
+    assert summary["best_step"] == 1
+    assert summary["early_stopping"] == {
+        "enabled": True,
+        "stopped_early": True,
+        "patience": 1,
+        "min_delta": 1e9,
+        "evaluations_without_improvement": 1,
+        "best_step": 1,
+    }
+    assert (output / "best_model" / "config.json").is_file()
+    assert (output / "best_model" / "option_head.pt").is_file()
+    assert (output / "temperature.json").is_file()
+    assert (output / "COMPLETED").is_file()
+
+
 def test_explicit_calibration_bypasses_synthetic_splits(tmp_path):
     config = TrainingConfig(
         output_dir=str(tmp_path),

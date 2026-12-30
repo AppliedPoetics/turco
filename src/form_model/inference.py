@@ -185,7 +185,12 @@ def answer_question(
         poem_text, question_text, names=names or named_form_names(), options=options
     )
     temperature = 1.0
-    temperature_path = run_root / "temperature.json"
+    bundled_temperature = checkpoint / "temperature.json"
+    temperature_path = (
+        bundled_temperature
+        if bundled_temperature.is_file()
+        else run_root / "temperature.json"
+    )
     if temperature_path.exists():
         temperatures = json.loads(temperature_path.read_text(encoding="utf-8"))
         temperature = float(temperatures.get(triple.question.type, 1.0))

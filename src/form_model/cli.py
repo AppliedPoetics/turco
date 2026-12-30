@@ -184,6 +184,44 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ask.add_argument("--json", action="store_true")
 
+    route_poem = commands.add_parser(
+        "route-poem", help="Route structural and source-tag tasks to specialized models"
+    )
+    route_poem.add_argument("task", choices=("structural", "tags"))
+    route_poem.add_argument("input", help="Poem path, or - for standard input")
+    route_poem.add_argument("request", nargs="?", help="Question or tag-selection request")
+    route_poem.add_argument("--structural-checkpoint", required=True)
+    route_poem.add_argument("--tag-checkpoint", required=True)
+    route_poem.add_argument("--tags", help="Comma-separated source tags to test")
+    route_poem.add_argument("--forms", help="Comma-separated structural form choices")
+    route_poem.add_argument("--options", help="Comma-separated structural choices")
+    route_poem.add_argument("--device", default="auto")
+    route_poem.add_argument("--max-length", type=int, default=1024)
+    route_poem.add_argument("--batch-size", type=int, default=32)
+    route_poem.add_argument(
+        "--no-phonetic", dest="phonetic", action="store_false", default=True
+    )
+    route_poem.add_argument("--json", action="store_true")
+
+    tag_poem = commands.add_parser(
+        "tag-poem", help="Classify a poem with canonical source-tag questions"
+    )
+    tag_poem.add_argument("input", help="Poem path, or - for standard input")
+    tag_poem.add_argument(
+        "request",
+        nargs="?",
+        help="Optional request used only to select candidate tags",
+    )
+    tag_poem.add_argument("--checkpoint", required=True, help="Tag model bundle")
+    tag_poem.add_argument("--tags", help="Comma-separated tags to test instead of all")
+    tag_poem.add_argument("--device", default="auto")
+    tag_poem.add_argument("--max-length", type=int, default=1024)
+    tag_poem.add_argument("--batch-size", type=int, default=32)
+    tag_poem.add_argument(
+        "--no-phonetic", dest="phonetic", action="store_false", default=True
+    )
+    tag_poem.add_argument("--json", action="store_true")
+
     forms = commands.add_parser(
         "forms", help="List analyzer and realizer form capabilities"
     )
@@ -401,6 +439,81 @@ def main(argv: Sequence[str] | None = None) -> int:
                 sys.stdout.write(serialized)
             else:
                 Path(args.output).write_text(serialized, encoding="utf-8")
+            return 0
+
+        if args.command == "route-poem":
+            from form_model.inference import format_prediction
+            from form_model.tag_inference import format_tag_result
+            from form_model.two_route_inference import TwoRouteInferenceEngine
+
+            text = (
+                sys.stdin.read()
+                if args.input == "-"
+                else Path(args.input).read_text(encoding="utf-8")
+            )
+            engine = TwoRouteInferenceEngine(
+                args.structural_checkpoint,
+                args.tag_checkpoint,
+                device=args.device,
+                max_length=args.max_length,
+                batch_size=args.batch_size,
+                phonetic=args.phonetic,
+            )
+            if args.task == "tags":
+                tags = (
+                    tuple(part.strip() for part in args.tags.split(",") if part.strip())
+                    if args.tags
+                    else None
+                )
+                result = engine.classify_tags(text, request=args.request, tags=tags)
+                formatted = format_tag_result(result)
+            else:
+                if not args.request:
+                    raise ValueError("Structural route requires a question")
+                result = engine.answer_structural(
+                    text,
+                    args.request,
+                    names=_form_names(args.forms) or None,
+                    options=(
+                        tuple(part.strip() for part in args.options.split(",") if part.strip())
+                        if args.options
+                        else None
+                    ),
+                )
+                formatted = format_prediction(result)
+            if args.json:
+                json.dump(result, sys.stdout, indent=2, ensure_ascii=False)
+                sys.stdout.write("\n")
+            else:
+                print(formatted)
+            return 0
+
+        if args.command == "tag-poem":
+            from form_model.tag_inference import TagInferenceEngine, format_tag_result
+
+            text = (
+                sys.stdin.read()
+                if args.input == "-"
+                else Path(args.input).read_text(encoding="utf-8")
+            )
+            engine = TagInferenceEngine(
+                args.checkpoint,
+                device=args.device,
+                max_length=args.max_length,
+                batch_size=args.batch_size,
+                phonetic=args.phonetic,
+            )
+            tags = (
+                tuple(part.strip() for part in args.tags.split(",") if part.strip())
+                if args.tags
+                else None
+            )
+            result = engine.classify(text, request=args.request, tags=tags)
+            if args.json:
+                json.dump(result, sys.stdout, indent=2, ensure_ascii=False)
+                sys.stdout.write("\n")
+            else:
+                print(format_tag_result(result))
             return 0
 
         if args.command == "ask":

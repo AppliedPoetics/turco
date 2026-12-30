@@ -90,6 +90,8 @@ class TrainingConfig:
         ("repetition", "rhyme"),
     )
     llm_baseline: bool = False
+    early_stopping_patience: int | None = None
+    early_stopping_min_delta: float = 0.0005
 
     @classmethod
     def from_dict(cls, value: dict[str, Any]) -> "TrainingConfig":
@@ -122,6 +124,10 @@ class FormModelTrainer:
         collator: OptionMarkerCollator | None = None,
     ):
         self.config = config
+        if config.early_stopping_patience is not None and config.early_stopping_patience < 1:
+            raise ValueError("early_stopping_patience must be positive")
+        if config.early_stopping_min_delta < 0:
+            raise ValueError("early_stopping_min_delta must be nonnegative")
         self.device = self._device(config.device)
         if config.device == "cuda" and self.device.type != "cuda":
             raise RuntimeError("CUDA was requested but is unavailable")
@@ -300,6 +306,9 @@ class FormModelTrainer:
         scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda)
         best_brier = float("inf")
         best_step = 0
+        best_model_state = None
+        evaluations_without_improvement = 0
+        early_stopped = False
         step = 0
         done = False
         for epoch in range(config.epochs):
@@ -344,15 +353,39 @@ class FormModelTrainer:
                 if step % config.eval_every == 0 or step == total_steps:
                     raw = self._predict(validation_form)
                     metrics = evaluate_logits(*raw)
-                    if metrics["all"]["brier"] < best_brier:
-                        best_brier = metrics["all"]["brier"]
+                    brier = metrics["all"]["brier"]
+                    if brier < best_brier:
+                        improvement = best_brier - brier
+                        best_brier = brier
                         best_step = step
                         self._checkpoint(output / "best_model")
+                        if config.early_stopping_patience is not None:
+                            best_model_state = {
+                                key: value.detach().cpu().clone()
+                                for key, value in self.model.state_dict().items()
+                            }
+                        if improvement >= config.early_stopping_min_delta:
+                            evaluations_without_improvement = 0
+                        else:
+                            evaluations_without_improvement += 1
+                    else:
+                        evaluations_without_improvement += 1
+                    if (
+                        config.early_stopping_patience is not None
+                        and evaluations_without_improvement
+                        >= config.early_stopping_patience
+                        and step < total_steps
+                    ):
+                        early_stopped = True
+                        done = True
+                        break
                 if step >= total_steps:
                     done = True
                     break
         log_handle.close()
 
+        if early_stopped and best_model_state is not None:
+            self.model.load_state_dict(best_model_state)
         raw = self._predict(validation_form)
         temperatures = fit_temperature(*raw)
         scaled = (apply_temperature(raw[0], raw[3], temperatures), *raw[1:])
@@ -394,6 +427,14 @@ class FormModelTrainer:
             "temperatures": temperatures,
             "baselines": baseline_metrics,
             "training_validation": validation,
+            "early_stopping": {
+                "enabled": config.early_stopping_patience is not None,
+                "stopped_early": early_stopped,
+                "patience": config.early_stopping_patience,
+                "min_delta": config.early_stopping_min_delta,
+                "evaluations_without_improvement": evaluations_without_improvement,
+                "best_step": best_step,
+            },
             "config": config.to_dict(),
         }
         (output / "summary.json").write_text(

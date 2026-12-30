@@ -67,6 +67,57 @@ summary when available. Override token length with `--max-length` or disable the
 phonetic side channel with `--no-phonetic`. Use `--device cpu`, `--device cuda`,
 or the default `auto`.
 
+## Canonical source-tag inference
+
+Use `tag-poem` with a form-tag bundle to prevent user wording from changing the
+model's prompt. The request selects candidate tags, but the model always receives
+the canonical trained question for each tag:
+
+```bash
+form-analyzer tag-poem poem.txt "sonnet or villanelle?" \
+  --checkpoint dist/form-model-m6-tags-v2 --device cuda --json
+```
+
+Omit the request to test every tag in the bundle, or pass an explicit subset:
+
+```bash
+form-analyzer tag-poem poem.txt \
+  --checkpoint dist/form-model-m6-tags-v2 \
+  --tags sonnet,villanelle --json
+```
+
+Each prediction includes the raw `true` probability, its calibrated threshold,
+and the acceptance decision. Villanelle and sestina also have deterministic
+line-count vetoes (19 and 39 nonempty lines respectively); a high model
+probability cannot override an impossible line count. Veto metadata is included
+in JSON output. Other tags are not hard-gated because their definitions are less
+structurally rigid.
+
+## Two-route deployment
+
+Use `route-poem` to keep structural and source-tag tasks on separate checkpoints.
+The structural route uses M6, while the tag route uses the prompt-robust V3 bundle:
+
+```bash
+form-analyzer route-poem tags poem.txt "sonnet or villanelle?" \
+  --structural-checkpoint dist/form-model-m6-tags-v2 \
+  --tag-checkpoint dist/form-model-m7-tags-v3 \
+  --device cuda --json
+```
+
+For structural questions, select the structural task and provide options when
+needed:
+
+```bash
+form-analyzer route-poem structural poem.txt "Is this poem fourteen lines long?" \
+  --structural-checkpoint dist/form-model-m6-tags-v2 \
+  --tag-checkpoint dist/form-model-m7-tags-v3 \
+  --options true,false --device cuda --json
+```
+
+Routing is explicit, so V3's structural regression cannot affect structural
+answers. JSON output includes the selected route and checkpoint paths.
+
 ## Interpretation boundaries
 
 A distribution is meaningful only for the supplied options and the model's

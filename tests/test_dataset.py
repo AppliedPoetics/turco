@@ -7,6 +7,7 @@ from test_form_specs import pantoum_record
 from form_model.dataset import (
     build_dataset,
     format_manifest,
+    lazy_training_partitions,
     load_dataset,
     paraphrase_dataset,
 )
@@ -98,6 +99,33 @@ def test_dataset_build_writes_frozen_artifacts_and_coverage(frozen_dataset):
     assert all(triple.source["example_id"] for triple in triples)
     assert all(triple.source["poem_id"] for triple in triples)
     assert "Named-form coverage" in format_manifest(manifest)
+
+
+def test_lazy_training_partitions_match_eager_examples(frozen_dataset):
+    root, _ = frozen_dataset
+    triples, _ = load_dataset(root)
+    train, calibration, form_meta, operator_meta, _ = lazy_training_partitions(
+        root,
+        holdout_forms=("refrain_octave",),
+        holdout_operator_combinations=(),
+    )
+    expected_train = [
+        triple for triple in triples if triple.source["spec"] != "refrain_octave"
+    ]
+    expected_calibration = [
+        triple for triple in triples if triple.source["spec"] == "refrain_octave"
+    ]
+    assert len(train) == len(expected_train)
+    assert len(calibration) == len(expected_calibration)
+    assert [train[index].to_dict() for index in range(len(train))] == [
+        triple.to_dict() for triple in expected_train
+    ]
+    assert [calibration[index].to_dict() for index in range(len(calibration))] == [
+        triple.to_dict() for triple in expected_calibration
+    ]
+    assert train[-1].to_dict() == expected_train[-1].to_dict()
+    assert form_meta["strategy"] == "held_out_forms"
+    assert operator_meta["validation_count"] == 0
 
 
 def test_zero_positive_coverage_is_an_explicit_warning(tmp_path, monkeypatch):

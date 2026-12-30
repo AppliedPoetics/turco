@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+from array import array
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, BinaryIO, Iterable
 
 from form_model import __version__
 from form_model.analyzer import FormAnalyzer
@@ -383,6 +385,122 @@ def load_dataset(
     if not triples:
         raise ValueError(f"Dataset has no training examples: {root}")
     return triples, manifest
+
+
+class IndexedQuestionDataset(Sequence[QuestionTriple]):
+    """Read frozen examples by byte offset without retaining them in memory."""
+
+    def __init__(self, path: Path, offsets: array):
+        self.path = path
+        self.offsets = offsets
+        self._handle: BinaryIO | None = None
+
+    def __len__(self) -> int:
+        return len(self.offsets)
+
+    def __getitem__(self, index: int) -> QuestionTriple:
+        if index < 0:
+            index += len(self)
+        if index < 0 or index >= len(self):
+            raise IndexError(index)
+        if self._handle is None:
+            self._handle = self.path.open("rb")
+        self._handle.seek(self.offsets[index])
+        line = self._handle.readline()
+        try:
+            value = json.loads(line)
+        except json.JSONDecodeError as error:
+            raise ValueError(f"Invalid JSON at {self.path}:{self.offsets[index]}") from error
+        return QuestionTriple.from_dict(value)
+
+    def __getstate__(self) -> dict[str, Any]:
+        # DataLoader workers must open their own file description after fork/spawn.
+        return {**self.__dict__, "_handle": None}
+
+
+def lazy_training_partitions(
+    directory: str | Path,
+    *,
+    holdout_forms: tuple[str, ...],
+    holdout_operator_combinations: tuple[tuple[str, ...], ...],
+) -> tuple[
+    IndexedQuestionDataset,
+    IndexedQuestionDataset,
+    dict[str, Any],
+    dict[str, Any],
+    dict[str, Any],
+]:
+    """Index a frozen JSONL dataset using bounded memory and preserve its splits."""
+    root = Path(directory)
+    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    if manifest.get("schema_version") != DATASET_SCHEMA_VERSION:
+        raise ValueError(f"Unsupported dataset schema in {root}")
+    operator_split = manifest["splits"]["held_out_operator_combinations"]
+    configured_operators = [sorted(combo) for combo in holdout_operator_combinations]
+    recorded_operators = [sorted(combo) for combo in operator_split["holdouts"]]
+    if configured_operators != recorded_operators:
+        raise ValueError(
+            "Lazy training requires operator holdouts to match the frozen manifest"
+        )
+
+    path = root / manifest["files"]["training"]
+    train_offsets = array("Q")
+    validation_offsets = array("Q")
+    train_specs: set[str] = set()
+    holdouts = set(holdout_forms)
+    line_number = 0
+    with path.open("rb") as handle:
+        while True:
+            offset = handle.tell()
+            line = handle.readline()
+            if not line:
+                break
+            line_number += 1
+            if not line.strip():
+                continue
+            value = json.loads(line)
+            source = value.get("source")
+            if not isinstance(source, dict) or "spec" not in source:
+                raise ValueError(f"{path}:{line_number}: missing source.spec")
+            spec = str(source["spec"])
+            if spec in holdouts:
+                validation_offsets.append(offset)
+            else:
+                train_offsets.append(offset)
+                train_specs.add(spec)
+
+    total = len(train_offsets) + len(validation_offsets)
+    if total != manifest["training"]["examples"]:
+        raise ValueError(
+            f"Indexed {total} examples, but the manifest records "
+            f"{manifest['training']['examples']}"
+        )
+    form_split = manifest["splits"]["held_out_forms"]
+    if set(form_split["holdouts"]) == holdouts:
+        if len(train_offsets) != form_split["train_examples"]:
+            raise ValueError("Lazy training partition does not match the manifest")
+        if len(validation_offsets) != form_split["validation_examples"]:
+            raise ValueError("Lazy calibration partition does not match the manifest")
+    form_metadata = {
+        "strategy": "held_out_forms",
+        "train_forms": sorted(train_specs),
+        "holdout_forms": sorted(holdouts),
+        "train_count": len(train_offsets),
+        "validation_count": len(validation_offsets),
+    }
+    operator_metadata = {
+        "strategy": "held_out_operator_combinations",
+        "holdout_combinations": configured_operators,
+        "train_count": operator_split["train_examples"],
+        "validation_count": operator_split["validation_examples"],
+    }
+    return (
+        IndexedQuestionDataset(path, train_offsets),
+        IndexedQuestionDataset(path, validation_offsets),
+        form_metadata,
+        operator_metadata,
+        manifest,
+    )
 
 
 def paraphrase_dataset(
